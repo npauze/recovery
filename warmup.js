@@ -2,6 +2,8 @@
 (function (root) {
   'use strict';
   var IDS = ['cardio', 'dynamic', 'rom', 'ramp'];
+  var LEG_IDS = ['cardio', 'dynamic', 'plyo', 'rom', 'ramp'];
+  var PLYO_DETAIL = 'Pogo hops 2\u20133 \u00d7 20\u201330s (arms relaxed at sides, brace on) + low skips or 3\u20135 broad jumps.';
   var LEG = { quads: 1, hams: 1, hips: 1, calves: 1 };
   var UPPER = { push: 1, pull: 1, delts: 1, arms: 1 };
 
@@ -18,6 +20,12 @@
     if (/\b(quad|ham|glute|leg|squat|hip|calf)\b/.test(text)) return true;
     if (/\b(upper|push|pull|press|chest|shoulder|delt)\b/.test(text)) return false;
     return true; // default to a leg-day warm-up (incline walk; no rower)
+  }
+
+  function idsFor(day, exercises, wu) {
+    if (day || (exercises && exercises.length)) return isLegFocused(day, exercises) ? LEG_IDS : IDS;
+    if (wu && typeof wu === 'object' && 'plyo' in wu) return LEG_IDS;
+    return IDS;
   }
 
   function firstLift(exercises) {
@@ -60,7 +68,7 @@
     var rampDetail = ramps.length
       ? 'On ' + name + ': about ' + ramps.map(fmtW).join(', ') + ' lb (50/70/85% of ' + fmtW(w) + ' lb).'
       : 'On ' + name + ': 2\u20133 light sets, building up to your first work set.';
-    return [
+    var list = [
       {
         id: 'cardio',
         title: '5 min easy cardio',
@@ -74,7 +82,16 @@
         detail: leg
           ? 'Leg swings, hip openers, and right-arm circles.'
           : 'Leg swings, hip openers, right-arm circles, and right-arm band pull-aparts.'
-      },
+      }
+    ];
+    if (leg) {
+      list.push({
+        id: 'plyo',
+        title: 'Ropeless plyos',
+        detail: PLYO_DETAIL
+      });
+    }
+    list.push(
       {
         id: 'rom',
         title: 'Left-arm ROM primer',
@@ -85,14 +102,16 @@
         title: '2\u20133 ramp-up sets',
         detail: rampDetail
       }
-    ];
+    );
+    return list;
   }
 
   function status(done, total) {
     if (done && typeof done === 'object' && !Array.isArray(done)) {
+      var keys = Array.isArray(total) ? total : idsFor(null, null, done);
       var n = 0;
-      (total || IDS).forEach(function (k) { if (done[k]) n++; });
-      return status(n, (total && total.length) || IDS.length);
+      keys.forEach(function (k) { if (done[k]) n++; });
+      return status(n, keys.length);
     }
     total = total == null ? IDS.length : total;
     done = +done || 0;
@@ -101,7 +120,8 @@
 
   function line(done, total) { return 'Warm-up: ' + status(done, total).label; }
 
-  var api = { IDS: IDS, isLegFocused: isLegFocused, firstLift: firstLift, rampStep: rampStep, roundRamp: roundRamp,
+  var api = { IDS: IDS, LEG_IDS: LEG_IDS, PLYO_DETAIL: PLYO_DETAIL, isLegFocused: isLegFocused, idsFor: idsFor,
+    firstLift: firstLift, rampStep: rampStep, roundRamp: roundRamp,
     rampWeights: rampWeights, fmtW: fmtW, items: items, status: status, line: line };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.WARM = api;
 })(this);

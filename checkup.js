@@ -6,8 +6,10 @@
     'Is urolithin A worth taking for recovery?',
     'When can I stop wearing the brace / start weaning it?',
     'When can I start loading the left arm beyond ~8 lb, and what\'s the progression?',
-    'Any limits on pulling/pressing with the right arm or cardio?'
+    'Any limits on pulling/pressing with the right arm or cardio?',
+    'When can I start using a real jump rope?'
   ];
+  var JUMP_ROPE_Q = QUESTIONS[4];
 
   function shortDate(iso) {
     if (!iso) return '';
@@ -81,6 +83,22 @@
       symptoms: p.symptoms != null ? String(p.symptoms) : '',
       questions: Array.isArray(p.questions) ? p.questions.map(cleanQ) : b.questions
     };
+  }
+
+  function hasJumpRopeQuestion(questions) {
+    return (questions || []).some(function (q) {
+      var text = (typeof q === 'string' ? q : (q && q.text) || '').trim().toLowerCase();
+      return text === JUMP_ROPE_Q.toLowerCase() || /jump rope/.test(text);
+    });
+  }
+
+  // Append the jump-rope question once. Never duplicates, never rewrites existing items.
+  function ensureJumpRopeQuestion(prep) {
+    var out = normalize(prep);
+    if (!hasJumpRopeQuestion(out.questions)) {
+      out.questions.push({ id: 'cq-jumprope', text: JUMP_ROPE_Q });
+    }
+    return out;
   }
 
   // Visible and expanded on the home screen through the end of the checkup day.
@@ -222,7 +240,8 @@
   }
 
   var api = {
-    QUESTIONS: QUESTIONS, seed: seed, normalize: normalize, isOpen: isOpen,
+    QUESTIONS: QUESTIONS, JUMP_ROPE_Q: JUMP_ROPE_Q, seed: seed, normalize: normalize,
+    hasJumpRopeQuestion: hasJumpRopeQuestion, ensureJumpRopeQuestion: ensureJumpRopeQuestion, isOpen: isOpen,
     shortDate: shortDate, fmtClock: fmtClock, addDays: addDays,
     recordExt: recordExt, recordRange: recordRange,
     extText: extText, rangeText: rangeText,

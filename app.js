@@ -37,7 +37,7 @@
   var W = window.WARM;
   var CP = window.CHECKUP;
   var Z2 = window.ZONE2;
-  var SCHEMA = 11;
+  var SCHEMA = 12;
   function seedDays() {
     return SEED.days.map(function (d) {
       return { id: d.id, name: d.name, focus: d.focus, weekdays: [], items: d.items.map(function (it) { var x = clone(it); x.id = uid(); return x; }) };
@@ -156,6 +156,8 @@
     // v11: zone 2 sessions (l.z2At / l.z2Min) and a daily RHR nudge. settings.z2Target and
     // settings.nudgeOn are filled from seed defaults above; never drop existing logs.
     if (s.nudgeDismissed == null) s.nudgeDismissed = null;
+    // v12: append the jump-rope checkup question once; never duplicate or rewrite edits.
+    if (from < 12) s.checkupPrep = CP.ensureJumpRopeQuestion(s.checkupPrep);
     s.v = SCHEMA;
     return s;
   }
@@ -861,15 +863,22 @@
 
 
   function warmupState(l) {
-    if (!l.warmup || typeof l.warmup !== 'object') l.warmup = { cardio: false, dynamic: false, rom: false, ramp: false, romLogged: false };
+    if (!l.warmup || typeof l.warmup !== 'object') l.warmup = { cardio: false, dynamic: false, plyo: false, rom: false, ramp: false, romLogged: false };
+    if (l.warmup.plyo == null) l.warmup.plyo = false;
     return l.warmup;
+  }
+  function warmupIdsOf(l) {
+    var d = l && day(l.builtFor || l.dayId);
+    var exs = ((l && l.entries) || []).map(function (en) { return exInfo(en.ex, en); });
+    return W.idsFor(d, exs, l && l.warmup);
   }
   function warmupLine(l) {
     if (!l) return '';
     var wu = l.warmup || {};
-    var n = W.IDS.filter(function (k) { return wu[k]; }).length;
+    var ids = warmupIdsOf(l);
+    var n = ids.filter(function (k) { return wu[k]; }).length;
     if (!state.settings.warmOn && n === 0) return '';
-    return W.line(n, W.IDS.length);
+    return W.line(n, ids.length);
   }
   function firstLiftEntry(l) {
     var list = (l && l.entries) || [], i;
@@ -1199,7 +1208,7 @@
       '<p class="small muted">Change the rest for any exercise with its Adjust button. Defaults: 2:30 big lower-body lifts and chest press, 1:30 rows and other right-arm compounds, 1:15 isolation, 45–60 s core, none for cardio.</p></div>';
     h += '<h2>Warm-up</h2><div class="card">' +
       '<label class="q" style="border:0"><input type="checkbox" data-field="warmon"' + (s.warmOn ? ' checked' : '') + '><span>Show a checkable warm-up at the top of each session</span></label>' +
-      '<p class="small muted">5 min easy cardio (incline walk on leg days, bike on upper days), 1–2 min of dynamic work, a left-arm ROM primer, and 2–3 ramp-up sets on the first lift.</p></div>';
+      '<p class="small muted">5 min easy cardio (incline walk on leg days, bike on upper days), 1–2 min of dynamic work, ropeless plyos on leg days, a left-arm ROM primer, and 2–3 ramp-up sets on the first lift.</p></div>';
     h += '<h2>Reminders</h2><div class="card">' +
       '<label class="q" style="border:0"><input type="checkbox" data-field="nudgeon"' + (s.nudgeOn !== false ? ' checked' : '') + '><span>Show a daily reminder on Today (meal timing, alcohol, sleep, zone 2)</span></label>' +
       '<p class="small muted">One short line a day, aimed at bringing resting heart rate back down. Dismiss it for the day from Today, or turn this off.</p></div>';

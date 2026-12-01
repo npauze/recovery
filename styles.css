@@ -288,3 +288,34 @@ body.has-rest #toast { bottom: calc(var(--tabh) + var(--sab) + var(--resth, 120p
 @media (max-width: 380px) {
   .warmup-item { padding: 10px; }
 }
+
+/* v13: night ROM one-tap + checkup prep card */
+.night-rom-btn.on { background: var(--ok); color: #fff; border-color: transparent; }
+.checkup-card details, details.checkup-card { margin: 0; }
+.checkup-sum {
+  list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  cursor: pointer; min-height: 44px; touch-action: manipulation;
+}
+.checkup-sum::-webkit-details-marker, .checkup-sum::marker { display: none; content: ''; }
+.checkup-sum .grow { min-width: 0; }
+.checkup-sum .chev { flex: none; color: var(--muted); }
+details.checkup-card:not([open]) .checkup-sum .chev::before { content: '\25b8'; }
+details.checkup-card[open] .checkup-sum .chev::before { content: '\25be'; }
+.prep-meas { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.prep-meas h4 { margin: 0 0 6px; font-size: 15px; }
+.prep-val { display: flex; align-items: center; gap: 8px; }
+.prep-val input { flex: 1; min-width: 0; }
+.prep-unit { display: flex; flex: none; background: var(--card2); border-radius: 12px; padding: 3px; gap: 2px; }
+.prep-unit button {
+  min-height: 38px; min-width: 44px; border: 0; border-radius: 10px; background: none;
+  color: var(--text); font: 600 14px/1 inherit; font-family: inherit; padding: 0 8px;
+}
+.prep-unit button.on { background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+.prep-q { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; }
+.prep-q input[type=text] { flex: 1; min-width: 0; }
+.prep-q .btn.icon { flex: none; margin-top: 0; }
+@media (max-width: 380px) {
+  .prep-val { flex-wrap: wrap; }
+  .prep-unit { width: 100%; }
+  .prep-unit button { flex: 1; }
+}

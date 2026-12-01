@@ -35,7 +35,8 @@
   var C = window.COACH;
   var RT = window.REST;
   var W = window.WARM;
-  var SCHEMA = 9;
+  var CP = window.CHECKUP;
+  var SCHEMA = 10;
   function seedDays() {
     return SEED.days.map(function (d) {
       return { id: d.id, name: d.name, focus: d.focus, weekdays: [], items: d.items.map(function (it) { var x = clone(it); x.id = uid(); return x; }) };
@@ -53,7 +54,8 @@
       coachNotes: {},
       dayNotes: {},
       logs: {},
-      dec8: { checked: {}, answers: '' }
+      dec8: { checked: {}, answers: '' },
+      checkupPrep: CP.seed()
     };
   }
   var PROGRAM_BAK = 'nick-recovery-program-pre-v3';
@@ -146,6 +148,9 @@
       if (l.feel == null) l.feel = '';
     });
     s.dec8 = s.dec8 || b.dec8;
+    // v10: night-ROM timestamps live on each day's log (l.nightRomAt).
+    // Checkup prep card (ROM bests, symptoms, questions) is seeded once.
+    s.checkupPrep = CP.normalize(s.checkupPrep);
     s.v = SCHEMA;
     return s;
   }
@@ -190,6 +195,90 @@
     var l = state.logs[iso];
     if (!l) l = state.logs[iso] = { dayId: null, whoop: 'green', entries: [], rom: 0, habits: {}, note: '', feel: '', sig: '' };
     return l;
+  }
+  function clearNightRomIfEmpty(l) { if (l && !l.rom) l.nightRomAt = null; }
+  function prepOf() { return (state.checkupPrep = CP.normalize(state.checkupPrep)); }
+  function checkupData(iso) {
+    iso = iso || todayKey();
+    var p = prepOf(), s = state.settings;
+    return {
+      checkupLabel: fmt(s.checkup, { month: 'short', day: 'numeric', year: 'numeric' }),
+      todayLabel: fmt(iso, { month: 'short', day: 'numeric', year: 'numeric' }),
+      ext: CP.extText(p.ext), extBest: CP.extText(p.ext, 'best'),
+      flex: CP.rangeText(p.flex), flexBest: CP.rangeText(p.flex, 'best'),
+      sup: CP.rangeText(p.sup), supBest: CP.rangeText(p.sup, 'best'),
+      pro: CP.rangeText(p.pro), proBest: CP.rangeText(p.pro, 'best'),
+      rom: CP.romWindow(state.logs, iso, 14),
+      pain: CP.painWindow(state.logs, iso, 14, function (en) { return exInfo(en.ex, en).name; }),
+      symptoms: p.symptoms, questions: p.questions
+    };
+  }
+  function checkupCopy(iso) { return CP.format(checkupData(iso)); }
+  function nightRomLine(l) {
+    if (l && l.nightRomAt) return 'Logged \u2713 ' + CP.fmtClock(l.nightRomAt);
+    return 'Night ROM done';
+  }
+  function toggleNightRom() {
+    var iso = todayKey(), l = getLog(iso);
+    if (l.nightRomAt) {
+      l.rom = Math.max(0, (l.rom || 0) - 1);
+      l.nightRomAt = null;
+      clearNightRomIfEmpty(l);
+      toast('Night ROM removed');
+    } else {
+      l.rom = (l.rom || 0) + 1;
+      l.nightRomAt = new Date().toISOString();
+      vibrate();
+      toast('Night ROM logged');
+    }
+    save(); render();
+  }
+  function unitSeg(key, unit) {
+    return '<div class="prep-unit" role="group" aria-label="Units">' +
+      '<button type="button" class="' + (unit === 'deg' ? 'on' : '') + '" data-act="prepunit" data-k="' + key + '" data-u="deg">\u00b0</button>' +
+      '<button type="button" class="' + (unit === 'pct' ? 'on' : '') + '" data-act="prepunit" data-k="' + key + '" data-u="pct">%</button></div>';
+  }
+  function measLogged(at, best) {
+    var bits = [];
+    if (at) bits.push('Logged ' + CP.shortDate(at));
+    if (best) bits.push('Best: ' + best);
+    return bits.length ? '<div class="muted small" style="margin-top:4px">' + esc(bits.join(' \u00b7 ')) + '</div>' : '';
+  }
+  function nightRomCard(iso) {
+    if (iso !== todayKey()) return '';
+    var l = state.logs[iso], on = !!(l && l.nightRomAt);
+    return '<div class="card night-rom"><button type="button" class="btn pri block night-rom-btn' + (on ? ' on' : '') + '" data-act="nightrom" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+      esc(nightRomLine(l)) + '</button>' +
+      '<p class="small muted" style="margin:8px 0 0">' + (on ? 'Tap again to undo. Counts toward this week\u2019s ROM days.' : 'One tap \u2014 logs tonight\u2019s ROM. No need to start a workout.') + '</p></div>';
+  }
+  function checkupCard() {
+    var iso = todayKey(), s = state.settings, p = prepOf(), open = CP.isOpen(iso, s.checkup);
+    var toChk = diff(iso, s.checkup);
+    var sub = toChk > 0 ? toChk + ' days to ' + fmt(s.checkup, { month: 'short', day: 'numeric' }) :
+      toChk === 0 ? 'Checkup is today' : 'Checkup date has passed \u2014 tap to open';
+    var extOn = !!p.ext.straight;
+    var h = '<details class="card checkup-card"' + (open ? ' open' : '') + '><summary class="checkup-sum"><div class="grow"><b>Checkup prep</b>' +
+      '<div class="muted small">' + esc(sub) + '</div></div><span class="chev" aria-hidden="true"></span></summary>';
+    h += '<div class="prep-meas"><h4>Elbow extension</h4>' +
+      '<label class="q" style="border:0;padding:4px 0"><input type="checkbox" data-field="prepstraight"' + (extOn ? ' checked' : '') + '><span>Can fully straighten</span></label>';
+    if (!extOn) h += '<label class="f">Degrees short of straight<input type="number" inputmode="decimal" min="0" step="1" data-field="prepshort" value="' + esc(p.ext.short === 0 || p.ext.short ? p.ext.short : '') + '" placeholder="e.g. 10"></label>';
+    h += measLogged(p.ext.at, CP.extText(p.ext, 'best')) + '</div>';
+    [['flex', 'Flexion'], ['sup', 'Supination'], ['pro', 'Pronation']].forEach(function (pair) {
+      var k = pair[0], m = p[k];
+      h += '<div class="prep-meas"><h4>' + pair[1] + '</h4><div class="prep-val">' +
+        '<input type="number" inputmode="decimal" min="0" step="1" data-field="prepval" data-k="' + k + '" value="' + esc(m.value === 0 || m.value ? m.value : '') + '" placeholder="' + (m.unit === 'pct' ? '0\u2013100' : 'degrees') + '">' +
+        unitSeg(k, m.unit) + '</div>' + measLogged(m.at, CP.rangeText(m, 'best')) + '</div>';
+    });
+    h += '<div class="prep-meas"><h4>Pain / symptoms</h4>' +
+      '<textarea rows="2" data-field="prepsym" placeholder="Sharp pain, swelling, numbness, tightness\u2026">' + esc(p.symptoms) + '</textarea></div>';
+    h += '<div class="prep-meas"><h4>Questions for Carly</h4>';
+    p.questions.forEach(function (q, i) {
+      h += '<div class="prep-q"><input type="text" data-field="prepq" data-i="' + i + '" value="' + esc(q.text) + '">' +
+        '<button type="button" class="btn icon sm ghost" data-act="prepdelq" data-i="' + i + '" aria-label="Remove question">\u2715</button></div>';
+    });
+    h += '<div class="row wrap" style="margin-top:10px"><button type="button" class="btn sm" data-act="prepaddq">+ Add question</button>' +
+      '<span class="grow"></span><button type="button" class="btn pri sm" data-act="copyprep">Copy for checkup</button></div></div>';
+    return h + '</details>';
   }
   function phaseIndex(pod) { for (var i = 0; i < R.phases.length; i++) if (pod < R.phases[i][3]) return i; return R.phases.length - 1; }
   function itemOf(l, en) { var d = l && day(l.builtFor); return d && en.itemId ? d.items.filter(function (i) { return i.id === en.itemId; })[0] || null : null; }
@@ -797,6 +886,8 @@
     h += '<h2>This week</h2>' + weekCard(iso);
     if (toChk <= 0) h += '<div class="callout warn"><b>Checkup date reached</b>Keep the ' + s.cap + ' lb cap until you apply what was cleared. Update limits under More.</div>';
     h += '<div class="callout bad"><b>Left arm: pain-free ROM, ≤ ' + s.cap + ' lb</b>No gripping, pushing, pulling, bracing, or hanging with the left. Stop and call your surgeon for sharp pain, a pop, new swelling, or numbness. <a href="#" data-act="tab" data-t="rehab">Rehab details</a></div>';
+    h += nightRomCard(iso);
+    h += checkupCard();
 
     var rec = recentWorkouts(iso, 5);
     h += '<div class="heading-row"><h2>Recent workouts</h2><button type="button" class="btn sm" data-act="sendweek" data-k="' + esc(iso) + '">Weekly summary</button></div>';
@@ -1310,7 +1401,7 @@
     else if (a === 'rpause') { if (!RT.done(timer, now)) RT.toggle(timer, now); }
     else if (a === 'rrom') {
       var l = getLog(timer.iso);
-      if (timer.romLogged) { l.rom = Math.max(0, (l.rom || 0) - 1); timer.romLogged = false; toast('ROM session removed'); }
+      if (timer.romLogged) { l.rom = Math.max(0, (l.rom || 0) - 1); timer.romLogged = false; clearNightRomIfEmpty(l); toast('ROM session removed'); }
       else { l.rom = (l.rom || 0) + 1; timer.romLogged = true; vibrate(); toast('ROM session ' + l.rom + ' logged'); }
       save(); persistRest(); render(); return;
     }
@@ -1405,7 +1496,9 @@
       case 'whoop': applyWhoop(ui.date, D.w); render(); return;
       case 'rom': {
         var iso = D.today ? todayKey() : ui.date;
-        l = getLog(iso); l.rom = Math.max(0, (l.rom || 0) + (+D.n)); save(); vibrate();
+        l = getLog(iso); l.rom = Math.max(0, (l.rom || 0) + (+D.n));
+        clearNightRomIfEmpty(l);
+        save(); vibrate();
         if (+D.n > 0) toast('ROM session ' + l.rom + ' logged'); render(); return;
       }
       case 'warm': {
@@ -1414,7 +1507,7 @@
         wu[k] = on;
         if (k === 'rom') {
           if (on && !wu.romLogged) { l.rom = (l.rom || 0) + 1; wu.romLogged = true; vibrate(); toast('ROM session ' + l.rom + ' logged'); }
-          else if (!on && wu.romLogged) { l.rom = Math.max(0, (l.rom || 0) - 1); wu.romLogged = false; toast('ROM session removed'); }
+          else if (!on && wu.romLogged) { l.rom = Math.max(0, (l.rom || 0) - 1); wu.romLogged = false; clearNightRomIfEmpty(l); toast('ROM session removed'); }
         } else vibrate();
         l.warmup = wu; save(); render(); return;
       }
@@ -1530,6 +1623,25 @@
       case 'recent': openSheet({ type: 'recent', date: D.k }); return;
       case 'sendcoach': shareCoach('workout', D.k || ui.date); return;
       case 'sendweek': shareCoach('week', D.k || todayKey()); return;
+      case 'nightrom': toggleNightRom(); return;
+      case 'copyprep': {
+        var pt = checkupCopy();
+        tryCopy(pt).then(function () { toast('Copied \u2014 paste it for your checkup', 3200); }).catch(function () {
+          openSheet({ type: 'share', title: 'Checkup prep', text: pt });
+        });
+        return;
+      }
+      case 'prepaddq': {
+        prepOf().questions.push({ id: 'cq-' + uid(), text: '' }); save(); render();
+        var last = document.querySelector('.prep-q:last-of-type input'); if (last) last.focus();
+        return;
+      }
+      case 'prepdelq': prepOf().questions.splice(+D.i, 1); save(); render(); return;
+      case 'prepunit': {
+        var pm = prepOf(), mk = D.k, mu = D.u === 'pct' ? 'pct' : 'deg';
+        if (pm[mk]) { pm[mk].unit = mu; if (pm[mk].value !== '' && pm[mk].value != null) CP.recordRange(pm, mk, pm[mk].value, mu, todayKey()); save(); render(); }
+        return;
+      }
       case 'copytext': {
         var tx = ui.sheet && ui.sheet.text; if (!tx) return;
         tryCopy(tx).then(function () { toast('Copied — paste it to Recovery Coach', 3200); closeSheet(); }).catch(function () { toast('Select the text and copy it', 2500); });
@@ -1576,6 +1688,10 @@
     else if (f === 'dname') { day(D.d).name = t.value; saveSoon(); }
     else if (f === 'dfocus') { day(D.d).focus = t.value; saveSoon(); }
     else if (f === 'answers') { state.dec8.answers = t.value; saveSoon(); }
+    else if (f === 'prepsym') { prepOf().symptoms = t.value; saveSoon(); }
+    else if (f === 'prepq') { var pq = prepOf().questions[+D.i]; if (pq) { pq.text = t.value; saveSoon(); } }
+    else if (f === 'prepshort') { var pe = prepOf(); pe.ext.straight = false; pe.ext.short = t.value; saveSoon(); }
+    else if (f === 'prepval') { var pv = prepOf()[D.k]; if (pv) { pv.value = t.value; saveSoon(); } }
     else if (f === 'libq') { ui.libQ = t.value; $('#liblist').innerHTML = libList(); }
     else if (f === 'sheetq') { ui.sheet.q = t.value; updatePickList(); }
     else if (f === 'cxname') updateCxWarn();
@@ -1617,7 +1733,25 @@
       if (k === 'surgery' || k === 'checkup') { if (t.value) s[k] = t.value; }
       else { var n = num(t.value, s[k]); if (k === 'romTarget') n = clamp(Math.round(n), 1, 10); if (k === 'step') n = clamp(n, 0.5, 50); if (k === 'cap' && n > s.cap && !confirm('Only raise the left-arm cap if your surgeon cleared it. Set it to ' + n + ' lb?')) { t.value = s.cap; return; } s[k] = n; }
       save(); render(); toast('Saved');
-    } else if (f === 'import') { importFile(t.files && t.files[0]); t.value = ''; }
+    } else if (f === 'prepstraight') {
+      var prs = prepOf();
+      if (t.checked) CP.recordExt(prs, { straight: true, short: 0 }, todayKey());
+      else { prs.ext.straight = false; if (prs.ext.short === 0) prs.ext.short = ''; }
+      save(); render();
+    } else if (f === 'prepshort') {
+      var sh = t.value.trim();
+      if (sh === '') { var exm = prepOf().ext; exm.short = ''; exm.straight = false; save(); }
+      else CP.recordExt(prepOf(), { straight: false, short: sh }, todayKey());
+      save(); render();
+    } else if (f === 'prepval') {
+      var vk = D.k, vm = prepOf()[vk];
+      if (vm) {
+        if (t.value.trim() === '') { vm.value = ''; save(); }
+        else CP.recordRange(prepOf(), vk, t.value, vm.unit, todayKey());
+        save(); render();
+      }
+    } else if (f === 'prepsym' || f === 'prepq') { save(); }
+    else if (f === 'import') { importFile(t.files && t.files[0]); t.value = ''; }
   });
   document.addEventListener('focusin', function (e) {
     var t = e.target; if (t.tagName === 'INPUT' && /^(set|pnum|adjnum|cfgnum|rstnum)$/.test(t.dataset.field || '')) setTimeout(function () { try { t.select(); } catch (x) { /* ignore */ } }, 0);
@@ -1689,5 +1823,5 @@
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', function () { navigator.serviceWorker.register('./service-worker.js').catch(function (e) { console.warn('SW', e); }); });
   }
-  window.__app = { get state() { return state; }, ui: ui, render: render, save: save, migrate: migrate, suggestFor: suggestFor, weekStats: weekStats, cfgOf: cfgOf, nextUp: nextUp, recentWorkouts: recentWorkouts, lastCompleted: lastCompleted, workoutSummary: workoutSummary, weeklySummary: weeklySummary, workoutSummaryData: workoutSummaryData, weeklySummaryData: weeklySummaryData, shareCoach: shareCoach, restOf: restOf, get timer() { return timer; }, restTick: restTick, warmupLine: warmupLine, skipStreak: skipStreak, orderItems: orderItems, coachNoteOf: coachNoteOf, setCoachNote: setCoachNote };
+  window.__app = { get state() { return state; }, ui: ui, render: render, save: save, migrate: migrate, suggestFor: suggestFor, weekStats: weekStats, cfgOf: cfgOf, nextUp: nextUp, recentWorkouts: recentWorkouts, lastCompleted: lastCompleted, workoutSummary: workoutSummary, weeklySummary: weeklySummary, workoutSummaryData: workoutSummaryData, weeklySummaryData: weeklySummaryData, shareCoach: shareCoach, restOf: restOf, get timer() { return timer; }, restTick: restTick, warmupLine: warmupLine, skipStreak: skipStreak, orderItems: orderItems, coachNoteOf: coachNoteOf, setCoachNote: setCoachNote, checkupCopy: checkupCopy, checkupData: checkupData, toggleNightRom: toggleNightRom, nightRomLine: nightRomLine };
 })();

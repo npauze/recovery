@@ -1,7 +1,7 @@
 /* Offline-first cache for the app shell. Bump VERSION when files change. */
-const VERSION = 'recovery-v13';
+const VERSION = 'recovery-v14';
 const ASSETS = [
-  './', './index.html', './styles.css', './data.js', './progress.js', './rest.js', './warmup.js', './coach.js', './checkup.js', './app.js', './manifest.webmanifest',
+  './', './index.html', './styles.css', './data.js', './progress.js', './rest.js', './warmup.js', './coach.js', './checkup.js', './zone2.js', './app.js', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './apple-touch-icon.png'
 ];
 self.addEventListener('install', (e) => {

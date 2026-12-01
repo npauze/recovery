@@ -36,7 +36,8 @@
   var RT = window.REST;
   var W = window.WARM;
   var CP = window.CHECKUP;
-  var SCHEMA = 10;
+  var Z2 = window.ZONE2;
+  var SCHEMA = 11;
   function seedDays() {
     return SEED.days.map(function (d) {
       return { id: d.id, name: d.name, focus: d.focus, weekdays: [], items: d.items.map(function (it) { var x = clone(it); x.id = uid(); return x; }) };
@@ -46,7 +47,7 @@
   function seedState() {
     return {
       v: SCHEMA,
-      settings: { surgery: '2026-10-26', checkup: '2026-12-08', cap: 8, step: 5, romTarget: 3, rpeOn: true, restOn: true, restSound: true, warmOn: true },
+      settings: { surgery: '2026-10-26', checkup: '2026-12-08', cap: 8, step: 5, romTarget: 3, z2Target: 3, rpeOn: true, restOn: true, restSound: true, warmOn: true, nudgeOn: true },
       library: seedLibrary(),
       days: seedDays(),
       exCfg: {},
@@ -55,7 +56,8 @@
       dayNotes: {},
       logs: {},
       dec8: { checked: {}, answers: '' },
-      checkupPrep: CP.seed()
+      checkupPrep: CP.seed(),
+      nudgeDismissed: null
     };
   }
   var PROGRAM_BAK = 'nick-recovery-program-pre-v3';
@@ -151,6 +153,9 @@
     // v10: night-ROM timestamps live on each day's log (l.nightRomAt).
     // Checkup prep card (ROM bests, symptoms, questions) is seeded once.
     s.checkupPrep = CP.normalize(s.checkupPrep);
+    // v11: zone 2 sessions (l.z2At / l.z2Min) and a daily RHR nudge. settings.z2Target and
+    // settings.nudgeOn are filled from seed defaults above; never drop existing logs.
+    if (s.nudgeDismissed == null) s.nudgeDismissed = null;
     s.v = SCHEMA;
     return s;
   }
@@ -244,12 +249,52 @@
     if (best) bits.push('Best: ' + best);
     return bits.length ? '<div class="muted small" style="margin-top:4px">' + esc(bits.join(' \u00b7 ')) + '</div>' : '';
   }
-  function nightRomCard(iso) {
+  function zone2Line(l) {
+    if (l && l.z2At) return 'Logged \u2713 ' + CP.fmtClock(l.z2At);
+    return 'Zone 2 done';
+  }
+  function toggleZone2(iso) {
+    iso = iso || todayKey();
+    var l = getLog(iso);
+    if (l.z2At) {
+      l.z2At = null; l.z2Min = null;
+      toast('Zone 2 removed');
+    } else {
+      l.z2At = new Date().toISOString();
+      if (l.z2Min == null || l.z2Min === '') l.z2Min = Z2.DEFAULT_MIN;
+      vibrate();
+      toast('Zone 2 logged');
+    }
+    save(); render();
+  }
+  function z2Week(iso) {
+    return Z2.weekStats(state.logs, iso || todayKey(), state.settings.z2Target || Z2.DEFAULT_TARGET);
+  }
+  function nudgeCard(iso) {
     if (iso !== todayKey()) return '';
-    var l = state.logs[iso], on = !!(l && l.nightRomAt);
-    return '<div class="card night-rom"><button type="button" class="btn pri block night-rom-btn' + (on ? ' on' : '') + '" data-act="nightrom" aria-pressed="' + (on ? 'true' : 'false') + '">' +
-      esc(nightRomLine(l)) + '</button>' +
-      '<p class="small muted" style="margin:8px 0 0">' + (on ? 'Tap again to undo. Counts toward this week\u2019s ROM days.' : 'One tap \u2014 logs tonight\u2019s ROM. No need to start a workout.') + '</p></div>';
+    if (!Z2.showNudge(iso, { nudgeOn: state.settings.nudgeOn !== false, today: todayKey(), dismissed: state.nudgeDismissed })) return '';
+    return '<div class="callout info nudge-card"><p class="nudge-text">' + esc(Z2.nudgeOf(iso)) + '</p>' +
+      '<button type="button" class="nudge-x" data-act="nudgedismiss" aria-label="Dismiss for today">\u2715</button></div>';
+  }
+  function habitTapsCard(iso) {
+    if (iso !== todayKey()) return '';
+    var l = state.logs[iso], romOn = !!(l && l.nightRomAt), zOn = !!(l && l.z2At);
+    var h = '<div class="card habit-taps"><div class="tap-row">' +
+      '<button type="button" class="btn pri night-rom-btn' + (romOn ? ' on' : '') + '" data-act="nightrom" aria-pressed="' + (romOn ? 'true' : 'false') + '">' + esc(nightRomLine(l)) + '</button>' +
+      '<button type="button" class="btn pri z2-btn' + (zOn ? ' on' : '') + '" data-act="zone2" aria-pressed="' + (zOn ? 'true' : 'false') + '">' + esc(zone2Line(l)) + '</button>' +
+      '</div><div class="z2-meta"><span class="z2-count">' + esc(Z2.counterLine(z2Week(iso))) + '</span>';
+    if (zOn) {
+      h += '<label class="z2-mins">Minutes<input type="number" inputmode="numeric" min="1" max="180" data-field="z2min" value="' + esc(l.z2Min == null || l.z2Min === '' ? Z2.DEFAULT_MIN : l.z2Min) + '"></label>';
+    }
+    return h + '</div></div>';
+  }
+  function z2FinisherCard(iso, l, d) {
+    var exercises = ((d && d.items) || []).map(function (it) { return exInfo(it.ex); });
+    if (!Z2.isLegDay(d, exercises)) return '';
+    var on = Z2.isLogged(l);
+    return '<button type="button" class="z2-finisher' + (on ? ' on' : '') + '" data-act="z2finisher" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+      '<span class="check' + (on ? ' on' : '') + '" aria-hidden="true">' + (on ? '\u2713' : '') + '</span>' +
+      '<span class="grow">' + (on ? '<b>Zone 2 finisher logged</b><div class="muted small">Tap to undo. ' + esc(Z2.FINISHER) + '</div>' : '<b>' + esc(Z2.FINISHER) + '</b>') + '</span></button>';
   }
   function checkupCard() {
     var iso = todayKey(), s = state.settings, p = prepOf(), open = CP.isOpen(iso, s.checkup);
@@ -758,7 +803,8 @@
     return {
       rangeLabel: fmtShort(start) + ' \u2013 ' + fmtShort(iso), checkupLine: checkupLine,
       sessions: sessions, sessionsPrev: sessionsPrev, vol: vol, volPrev: volPrev, sets: sets, setsPrev: setsPrev,
-      prs: prs, pain: pain, missed: missed, romDays: romDays, romSessions: romSessions, days: 7, notDone: notDone
+      prs: prs, pain: pain, missed: missed, romDays: romDays, romSessions: romSessions, days: 7, notDone: notDone,
+      z2: z2Week(iso)
     };
   }
   function weeklySummary(iso) { return C.formatWeekly(weeklySummaryData(iso)); }
@@ -886,7 +932,8 @@
     h += '<h2>This week</h2>' + weekCard(iso);
     if (toChk <= 0) h += '<div class="callout warn"><b>Checkup date reached</b>Keep the ' + s.cap + ' lb cap until you apply what was cleared. Update limits under More.</div>';
     h += '<div class="callout bad"><b>Left arm: pain-free ROM, ≤ ' + s.cap + ' lb</b>No gripping, pushing, pulling, bracing, or hanging with the left. Stop and call your surgeon for sharp pain, a pop, new swelling, or numbness. <a href="#" data-act="tab" data-t="rehab">Rehab details</a></div>';
-    h += nightRomCard(iso);
+    h += nudgeCard(iso);
+    h += habitTapsCard(iso);
     h += checkupCard();
 
     var rec = recentWorkouts(iso, 5);
@@ -932,6 +979,7 @@
           '<div class="row wrap" style="margin-top:8px"><button class="btn sm" data-act="addentry">+ Exercise today</button><button class="btn sm ghost" data-act="rebuild">Reset session</button><span class="grow"></span><button class="btn sm" data-act="changewo">Change workout</button></div></div>';
         h += warmupCard(iso, l, d);
         h += l.entries.map(function (en, ei) { return entryCard(en, ei, iso, l); }).join('');
+        h += z2FinisherCard(iso, l, d);
         if (sessionDone(l)) {
           var allDone = l.entries.every(function (e) { return e.sets.length && doneSets(e).length === e.sets.length; });
           h += finishCard(iso, l, allDone);
@@ -1141,6 +1189,7 @@
       '<label class="f">Checkup date<input type="date" data-field="setting" data-k="checkup" value="' + s.checkup + '"></label>' +
       '<label class="f">Left-arm load cap (lb)<input type="number" inputmode="decimal" data-field="setting" data-k="cap" value="' + s.cap + '"></label>' +
       '<label class="f">ROM sessions per day<input type="number" inputmode="numeric" data-field="setting" data-k="romTarget" value="' + s.romTarget + '"></label>' +
+      '<label class="f">Zone 2 sessions per week<input type="number" inputmode="numeric" data-field="setting" data-k="z2Target" value="' + (s.z2Target || 3) + '"></label>' +
       '<label class="f">Default weight step (lb), for exercises without their own<input type="number" inputmode="decimal" data-field="setting" data-k="step" value="' + s.step + '"></label>' +
       '<label class="q" style="border:0"><input type="checkbox" data-field="rpeon"' + (s.rpeOn ? ' checked' : '') + '><span>Ask for RPE (effort 6–10) after each set. Easy sets earn bigger jumps.</span></label>' +
       '<p class="small muted">Only raise the cap after your surgeon clears it.</p></div>';
@@ -1151,6 +1200,9 @@
     h += '<h2>Warm-up</h2><div class="card">' +
       '<label class="q" style="border:0"><input type="checkbox" data-field="warmon"' + (s.warmOn ? ' checked' : '') + '><span>Show a checkable warm-up at the top of each session</span></label>' +
       '<p class="small muted">5 min easy cardio (incline walk on leg days, bike on upper days), 1–2 min of dynamic work, a left-arm ROM primer, and 2–3 ramp-up sets on the first lift.</p></div>';
+    h += '<h2>Reminders</h2><div class="card">' +
+      '<label class="q" style="border:0"><input type="checkbox" data-field="nudgeon"' + (s.nudgeOn !== false ? ' checked' : '') + '><span>Show a daily reminder on Today (meal timing, alcohol, sleep, zone 2)</span></label>' +
+      '<p class="small muted">One short line a day, aimed at bringing resting heart rate back down. Dismiss it for the day from Today, or turn this off.</p></div>';
     h += '<h2>Backup</h2><div class="card"><p class="small muted">Everything is stored on this phone only. Export a backup now and then (it saves a .json file you can keep in Files or email to yourself).</p>' +
       '<div class="row"><button class="btn pri grow" data-act="export">Export backup</button><label class="btn grow" for="importfile">Import backup</label></div>' +
       '<input id="importfile" type="file" accept="application/json,.json" data-field="import" hidden></div>';
@@ -1624,6 +1676,9 @@
       case 'sendcoach': shareCoach('workout', D.k || ui.date); return;
       case 'sendweek': shareCoach('week', D.k || todayKey()); return;
       case 'nightrom': toggleNightRom(); return;
+      case 'zone2': toggleZone2(todayKey()); return;
+      case 'z2finisher': toggleZone2(ui.date); return;
+      case 'nudgedismiss': state.nudgeDismissed = todayKey(); save(); render(); return;
       case 'copyprep': {
         var pt = checkupCopy();
         tryCopy(pt).then(function () { toast('Copied \u2014 paste it for your checkup', 3200); }).catch(function () {
@@ -1692,6 +1747,7 @@
     else if (f === 'prepq') { var pq = prepOf().questions[+D.i]; if (pq) { pq.text = t.value; saveSoon(); } }
     else if (f === 'prepshort') { var pe = prepOf(); pe.ext.straight = false; pe.ext.short = t.value; saveSoon(); }
     else if (f === 'prepval') { var pv = prepOf()[D.k]; if (pv) { pv.value = t.value; saveSoon(); } }
+    else if (f === 'z2min') { var zl = getLog(todayKey()); zl.z2Min = t.value; saveSoon(); }
     else if (f === 'libq') { ui.libQ = t.value; $('#liblist').innerHTML = libList(); }
     else if (f === 'sheetq') { ui.sheet.q = t.value; updatePickList(); }
     else if (f === 'cxname') updateCxWarn();
@@ -1714,6 +1770,7 @@
     else if (f === 'reston') { state.settings.restOn = t.checked; if (!t.checked) { timer = null; persistRest(); } save(); renderRest(); toast('Saved'); }
     else if (f === 'restsound') { state.settings.restSound = t.checked; if (t.checked) unlockAudio(); save(); toast('Saved'); }
     else if (f === 'warmon') { state.settings.warmOn = t.checked; save(); render(); toast('Saved'); }
+    else if (f === 'nudgeon') { state.settings.nudgeOn = t.checked; save(); render(); toast('Saved'); }
     else if (f === 'rstnum') { state.restCfg[ui.sheet.ex] = clamp(Math.round(num(t.value, restOf(ui.sheet.ex))), 0, 600); save(); renderSheet(); }
     else if (f === 'pnum') {
       var it = day(D.d).items[+D.i], v2 = Math.max(0, num(t.value, 0));
@@ -1731,7 +1788,7 @@
     else if (f === 'setting') {
       var k = D.k, s = state.settings;
       if (k === 'surgery' || k === 'checkup') { if (t.value) s[k] = t.value; }
-      else { var n = num(t.value, s[k]); if (k === 'romTarget') n = clamp(Math.round(n), 1, 10); if (k === 'step') n = clamp(n, 0.5, 50); if (k === 'cap' && n > s.cap && !confirm('Only raise the left-arm cap if your surgeon cleared it. Set it to ' + n + ' lb?')) { t.value = s.cap; return; } s[k] = n; }
+      else { var n = num(t.value, s[k]); if (k === 'romTarget') n = clamp(Math.round(n), 1, 10); if (k === 'z2Target') n = clamp(Math.round(n), 1, 14); if (k === 'step') n = clamp(n, 0.5, 50); if (k === 'cap' && n > s.cap && !confirm('Only raise the left-arm cap if your surgeon cleared it. Set it to ' + n + ' lb?')) { t.value = s.cap; return; } s[k] = n; }
       save(); render(); toast('Saved');
     } else if (f === 'prepstraight') {
       var prs = prepOf();
@@ -1750,6 +1807,10 @@
         else CP.recordRange(prepOf(), vk, t.value, vm.unit, todayKey());
         save(); render();
       }
+    } else if (f === 'z2min') {
+      var zlog = getLog(todayKey()), zm = Math.round(num(t.value, Z2.DEFAULT_MIN));
+      zlog.z2Min = t.value.trim() === '' ? '' : clamp(zm, 1, 180);
+      save();
     } else if (f === 'prepsym' || f === 'prepq') { save(); }
     else if (f === 'import') { importFile(t.files && t.files[0]); t.value = ''; }
   });
@@ -1823,5 +1884,5 @@
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', function () { navigator.serviceWorker.register('./service-worker.js').catch(function (e) { console.warn('SW', e); }); });
   }
-  window.__app = { get state() { return state; }, ui: ui, render: render, save: save, migrate: migrate, suggestFor: suggestFor, weekStats: weekStats, cfgOf: cfgOf, nextUp: nextUp, recentWorkouts: recentWorkouts, lastCompleted: lastCompleted, workoutSummary: workoutSummary, weeklySummary: weeklySummary, workoutSummaryData: workoutSummaryData, weeklySummaryData: weeklySummaryData, shareCoach: shareCoach, restOf: restOf, get timer() { return timer; }, restTick: restTick, warmupLine: warmupLine, skipStreak: skipStreak, orderItems: orderItems, coachNoteOf: coachNoteOf, setCoachNote: setCoachNote, checkupCopy: checkupCopy, checkupData: checkupData, toggleNightRom: toggleNightRom, nightRomLine: nightRomLine };
+  window.__app = { get state() { return state; }, ui: ui, render: render, save: save, migrate: migrate, suggestFor: suggestFor, weekStats: weekStats, cfgOf: cfgOf, nextUp: nextUp, recentWorkouts: recentWorkouts, lastCompleted: lastCompleted, workoutSummary: workoutSummary, weeklySummary: weeklySummary, workoutSummaryData: workoutSummaryData, weeklySummaryData: weeklySummaryData, shareCoach: shareCoach, restOf: restOf, get timer() { return timer; }, restTick: restTick, warmupLine: warmupLine, skipStreak: skipStreak, orderItems: orderItems, coachNoteOf: coachNoteOf, setCoachNote: setCoachNote, checkupCopy: checkupCopy, checkupData: checkupData, toggleNightRom: toggleNightRom, nightRomLine: nightRomLine, toggleZone2: toggleZone2, zone2Line: zone2Line, z2Week: z2Week };
 })();

@@ -319,3 +319,31 @@ details.checkup-card[open] .checkup-sum .chev::before { content: '\25be'; }
   .prep-unit { width: 100%; }
   .prep-unit button { flex: 1; }
 }
+
+/* v14: zone 2 one-tap, weekly counter, daily nudge, leg-day finisher */
+.habit-taps .tap-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.habit-taps .tap-row .btn { width: 100%; padding: 0 8px; font-size: 14px; text-align: center; white-space: normal; line-height: 1.2; min-height: 48px; }
+.habit-taps .z2-btn.on, .night-rom-btn.on { background: var(--ok); color: #fff; border-color: transparent; }
+.habit-taps .z2-meta { margin-top: 8px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.habit-taps .z2-meta .z2-count { font-size: 13px; color: var(--muted); font-weight: 600; }
+.habit-taps .z2-mins { display: flex; align-items: center; gap: 6px; margin-left: auto; font-size: 13px; color: var(--muted); font-weight: 600; }
+.habit-taps .z2-mins input { width: 64px; min-height: 40px; text-align: center; padding: 0 8px; font-weight: 700; }
+.nudge-card { display: flex; align-items: flex-start; gap: 8px; }
+.nudge-card .nudge-text { flex: 1; min-width: 0; margin: 0; }
+.nudge-card .nudge-x {
+  flex: none; width: 44px; height: 44px; border: 0; border-radius: 12px;
+  background: transparent; color: var(--muted); font: 700 18px/1 inherit; font-family: inherit;
+  padding: 0; touch-action: manipulation;
+}
+.z2-finisher {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left;
+  border: 1px dashed var(--acc); background: var(--acc-soft); color: var(--text); border-radius: 12px;
+  padding: 12px; margin: 10px 0; font: inherit; font-family: inherit;
+  min-height: 56px; touch-action: manipulation;
+}
+.z2-finisher:active { transform: scale(.99); }
+.z2-finisher.on { border-style: solid; border-color: var(--ok); background: var(--ok-soft); }
+@media (max-width: 380px) {
+  .habit-taps .tap-row .btn { font-size: 13px; padding: 0 6px; }
+  .habit-taps .z2-mins { margin-left: 0; width: 100%; }
+}

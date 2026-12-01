@@ -151,6 +151,11 @@
     else lines.push('Pain flagged: none');
     var days = o.days || 7;
     lines.push('ROM: ' + (o.romDays || 0) + ' of ' + days + ' days logged' + (o.romSessions ? ' (' + o.romSessions + ' sessions)' : ''));
+    var z2 = o.z2 || {};
+    var z2t = z2.target == null ? 3 : z2.target;
+    var z2line = 'Zone 2: ' + (z2.sessions || 0) + ' of ' + z2t + ' sessions';
+    if (z2.withMin && z2.minutes) z2line += ' (' + z2.minutes + ' min)';
+    lines.push(z2line);
     if (o.missed && o.missed.length) lines.push('Missed targets: ' + o.missed.map(function (m) { return m.name + ' (' + m.dateLabel + ')'; }).join('; '));
     else lines.push('Missed targets: none');
     if (o.notDone && o.notDone.length) lines.push('Not done this week: ' + o.notDone.join(', '));

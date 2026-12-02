@@ -1403,7 +1403,7 @@
   // Lives in its own key so it never touches the program or history. Timestamp based (Date.now()).
   var TKEY = KEY + '-timer';
   var timer = (function () { try { return JSON.parse(localStorage.getItem(TKEY) || 'null'); } catch (e) { return null; } })();
-  var tickT = null, endT = null, audioCtx = null;
+  var tickT = null, endT = null, rafT = null, lastScrollTick = 0, audioCtx = null;
   function persistRest() { try { if (timer) localStorage.setItem(TKEY, JSON.stringify(timer)); else localStorage.removeItem(TKEY); } catch (e) { /* ignore */ } }
   function clearRest() { timer = null; persistRest(); renderRest(); }
   function unlockAudio() {
@@ -1472,7 +1472,7 @@
     var dn = RT.done(timer, now), pz = !!timer.paused;
     var time = dn ? '+' + RT.clock(RT.overtime(timer, now)) : RT.clock(RT.remaining(timer, now));
     var h = '<div class="rest-bar' + (dn ? ' done' : '') + (pz ? ' paused' : '') + '" role="timer" aria-live="off">' +
-      '<div class="rest-prog"><i id="rest-fill" style="width:' + Math.round(RT.progress(timer, now) * 100) + '%"></i></div>' +
+      '<div class="rest-prog"><i id="rest-fill" style="transform:scaleX(' + RT.progress(timer, now) + ')"></i></div>' +
       '<div class="rest-top"><div class="rest-time" id="rest-time">' + time + '</div><div class="rest-lbl grow"><b id="rest-head">' +
       (dn ? 'Go \u2014 next set' : pz ? 'Paused' : 'Rest') + '</b><span class="muted small">' + esc(timer.next || timer.name || '') + '</span></div></div>' +
       '<div class="rest-ctl">' +
@@ -1482,29 +1482,54 @@
       '<button class="btn sm ' + (dn ? 'pri' : 'ghost') + '" data-act="rskip">' + (dn ? 'Done' : 'Skip') + '</button></div>';
     if (timer.rom && (!dn || timer.romLogged)) {
       h += '<button class="rest-rom' + (timer.romLogged ? ' on' : '') + '" data-act="rrom">' +
-        (timer.romLogged ? '\u2713 ROM session logged \u00b7 tap to undo' : esc(RT.ROM_TEXT) + ' <b>Tap when done to log it.</b>') + '</button>';
+        (timer.romLogged ? '\u2713 ROM session logged \u00b7 tap to undo' : 'Log left-arm ROM \u00b7 unloaded, no weight') + '</button>';
     }
     return h + '</div>';
+  }
+  function measureRestHeight() {
+    var root = $('#rest-root'), bar = root && root.firstElementChild;
+    if (bar) document.body.style.setProperty('--resth', bar.offsetHeight + 'px');
+  }
+  function stopRestAnim() { if (rafT) { cancelAnimationFrame(rafT); rafT = null; } }
+  function wantRestAnim() { return !!(timer && !timer.paused && !document.hidden); }
+  function restAnim() {
+    if (!wantRestAnim()) { rafT = null; return; }
+    restTick();
+    if (wantRestAnim()) rafT = requestAnimationFrame(restAnim);
+    else rafT = null;
+  }
+  function kickRestAnim() {
+    if (wantRestAnim() && !rafT) rafT = requestAnimationFrame(restAnim);
+    else if (!wantRestAnim()) stopRestAnim();
+  }
+  function onRestGesture() {
+    if (!timer) return;
+    var t = (window.performance && performance.now) ? performance.now() : Date.now();
+    if (t - lastScrollTick < 100) return;
+    lastScrollTick = t;
+    restTick();
   }
   function renderRest() {
     var root = $('#rest-root'); if (!root) return;
     var now = Date.now();
     if (timer && RT.stale(timer, now)) { timer = null; persistRest(); }
     var show = !!(timer && state.settings.restOn && ui.tab === 'today');
-    clearTimeout(endT);
-    if (!timer) { clearInterval(tickT); tickT = null; }
+    clearTimeout(endT); endT = null;
+    if (!timer) { if (tickT) { clearInterval(tickT); tickT = null; } stopRestAnim(); }
     if (!show) { root.innerHTML = ''; document.body.classList.remove('has-rest'); document.body.style.removeProperty('--resth'); }
     else {
       root.innerHTML = restBarHtml(now);
       document.body.classList.add('has-rest');
-      document.body.style.setProperty('--resth', root.firstChild.offsetHeight + 'px');
+      measureRestHeight();
     }
     if (timer) {
       if (!tickT) tickT = setInterval(restTick, 250);
       var left = RT.remaining(timer, now);
       if (!timer.paused && left > 0) endT = setTimeout(restTick, left + 20); // fire on time even if the interval is throttled
+      kickRestAnim();
     }
   }
+  // Updates the bar in place. Never calls render() — a full page swap would jump the scroll position.
   function restTick() {
     if (!timer) { renderRest(); return; }
     var now = Date.now();
@@ -1515,12 +1540,15 @@
       if (RT.overtime(timer, now) < 10000) restAlert();
       renderRest(); return;
     }
-    var tEl = document.getElementById('rest-time'); if (!tEl) return;
-    var dn = RT.done(timer, now);
-    tEl.textContent = dn ? '+' + RT.clock(RT.overtime(timer, now)) : RT.clock(RT.remaining(timer, now));
-    var f = document.getElementById('rest-fill'); if (f) f.style.width = Math.round(RT.progress(timer, now) * 100) + '%';
-    var bar = tEl.closest('.rest-bar');
-    if (bar && dn !== bar.classList.contains('done')) renderRest();
+    var tEl = document.getElementById('rest-time');
+    if (tEl) {
+      var dn = RT.done(timer, now);
+      tEl.textContent = dn ? '+' + RT.clock(RT.overtime(timer, now)) : RT.clock(RT.remaining(timer, now));
+      var f = document.getElementById('rest-fill'); if (f) f.style.transform = 'scaleX(' + RT.progress(timer, now) + ')';
+      var bar = tEl.closest('.rest-bar');
+      if (bar && dn !== bar.classList.contains('done')) { renderRest(); return; }
+    }
+    kickRestAnim();
   }
 
   // ---------- render ----------
@@ -1849,8 +1877,14 @@
   ['pointerup', 'pointercancel'].forEach(function (ev) { document.addEventListener(ev, endHold); });
   document.addEventListener('contextmenu', function (e) { if (e.target.closest && e.target.closest('.step')) e.preventDefault(); });
   window.addEventListener('pagehide', save);
-  window.addEventListener('pageshow', function () { restTick(); });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) restTick(); if (document.hidden) save(); else if (ui.tab === 'today' && ui.lastDay !== todayKey()) { ui.date = todayKey(); ui.lastDay = ui.date; render(); } });
+  window.addEventListener('pageshow', function () { restTick(); kickRestAnim(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { restTick(); kickRestAnim(); } if (document.hidden) { stopRestAnim(); save(); } else if (ui.tab === 'today' && ui.lastDay !== todayKey()) { ui.date = todayKey(); ui.lastDay = ui.date; render(); } });
+  ['scroll', 'touchmove'].forEach(function (ev) {
+    window.addEventListener(ev, onRestGesture, { passive: true });
+    document.addEventListener(ev, onRestGesture, { passive: true });
+  });
+  window.addEventListener('resize', measureRestHeight);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', measureRestHeight);
   ui.lastDay = todayKey();
 
   // ---------- backup ----------

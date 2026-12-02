@@ -49,7 +49,7 @@ window.SEED = (function () {
   lib('dead-bug', 'Dead bugs', 'core', 'none', 'safe', 'Slow. Low back stays down. 8/side. No weight in the left hand.');
   lib('heel-taps', 'Heel taps', 'core', 'none', 'safe', 'On your back, small range, no reaching with the left.');
   lib('bench-leg-raise', 'Bench leg raises', 'core', 'none', 'caution', 'Right hand may lightly hold the bench; left stays off and unloaded.');
-  lib('decline-situp', 'Decline sit-ups, arms crossed', 'core', 'none', 'safe', 'Arms across the chest. No plate in the left hand.');
+  lib('decline-situp', 'Decline sit-ups, arms crossed', 'core', 'lb', 'safe', 'Hold a plate in the RIGHT hand only, across the chest. Left arm stays crossed/unloaded. No plate in the left hand.');
   lib('machine-crunch', 'Machine crunch (pads)', 'core', 'lb', 'caution', 'Use pads, not handles or a rope, if both arms would have to pull.');
   lib('cable-crunch', 'Cable crunch, left arm passive', 'core', 'lb', 'caution', 'Only if the left arm stays completely unloaded: no pulling, no hanging on the rope.');
   lib('pallof-r', 'Pallof press, right only', 'core', 'lb', 'caution', 'Light to moderate, standing or half-kneeling. Skip if the left arm starts to brace.');
@@ -112,7 +112,7 @@ window.SEED = (function () {
         it('machine-press-r', 3, 10, 0, '', ['db-bench-r', 'landmine-r', 'pec-deck-r']),
         it('lat-raise-r', 3, 12, 0, '', ['machine-lat-r', 'cable-lat-r']),
         it('pushdown-r', 3, 12, 0, '', ['kickback-r', 'tri-machine-r']),
-        it('decline-situp', 3, 12, 0, 'Arms across the chest. No plate in the left hand.', ['heel-taps', 'dead-bug', 'machine-crunch']),
+        it('decline-situp', 3, 25, 0, 'Hold a plate in the RIGHT hand only, across the chest. Left arm stays crossed/unloaded. No plate in the left hand.', ['heel-taps', 'dead-bug', 'machine-crunch']),
         it('pallof-r', 3, 10, 0, 'Light to moderate, standing or half-kneeling. Skip if the left arm starts to brace.', ['suitcase-hold-r', 'dead-bug', 'machine-crunch'])
       ]
     },
@@ -158,7 +158,7 @@ window.SEED = (function () {
         it('cs-row-r', 3, 10, 0, '', ['cable-row-r', 'machine-row-r']),
         it('curl-r', 3, 10, 0, '', ['cable-curl-r', 'preacher-r']),
         it('dead-bug', 2, 8, 0, '', ['heel-taps', 'bench-leg-raise', 'pallof-r']),
-        it('decline-situp', 3, 12, 0, 'Arms across the chest. No plate in the left hand.', ['heel-taps', 'dead-bug', 'machine-crunch']),
+        it('decline-situp', 3, 25, 0, 'Hold a plate in the RIGHT hand only, across the chest. Left arm stays crossed/unloaded. No plate in the left hand.', ['heel-taps', 'dead-bug', 'machine-crunch']),
         it('bike', 1, 1, 10, 'Optional 8–12 min hands-free finisher. No leaning or hanging on the left arm.', ['incline-walk', 'recumbent'])
       ]
     }

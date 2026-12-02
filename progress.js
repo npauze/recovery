@@ -180,7 +180,9 @@
           if (jr) { res.repHi = jr.hi; if (jr.lo > rmin) res.repLo = jr.lo; res.why = 'You hit ' + rmax + '+ on every set' + (easy ? ' and it felt easy (RPE \u2264 7), so a bigger jump' : '') + '. Add weight. Your last sets point to about ' + (jr.lo < jr.hi ? jr.lo + '\u2013' + jr.hi : jr.hi) + ' reps here; ' + rmin + ' is the floor.'; }
         }
       } else if (missed) {
-        var prev = withSets[1], prevMissed = !!prev && working(prev.sets).some(function (s) { return R(s) < rmin; });
+        var prev = withSets[1], prevWs = prev ? working(prev.sets) : [];
+        // A prior bodyweight (0 lb) session is not a "miss" of a newly weighted range.
+        var prevMissed = !!prevWs.length && (Wt <= 0 || maxOf(prevWs, W) > 0) && prevWs.some(function (s) { return R(s) < rmin; });
         if (prevMissed && k !== 'none' && Wt > 0) {
           res.action = 'deload'; res.label = 'Deload \u221210%'; res.tone = 'warn'; res.w = deload(Wt, inc); res.reps = fill(rmin);
           res.why = 'Under ' + rmin + ' reps two sessions in a row. Drop about 10% and build back up.';

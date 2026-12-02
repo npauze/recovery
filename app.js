@@ -37,7 +37,7 @@
   var W = window.WARM;
   var CP = window.CHECKUP;
   var Z2 = window.ZONE2;
-  var SCHEMA = 12;
+  var SCHEMA = 13;
   function seedDays() {
     return SEED.days.map(function (d) {
       return { id: d.id, name: d.name, focus: d.focus, weekdays: [], items: d.items.map(function (it) { var x = clone(it); x.id = uid(); return x; }) };
@@ -73,7 +73,48 @@
       } catch (e) { /* storage full: skip the copy */ }
     }
   }
-  // Upgrades any older saved shape in place. Never drops logged data.
+  var DECLINE_SITUP_NOTE = 'Hold a plate in the RIGHT hand only, across the chest. Left arm stays crossed/unloaded. No plate in the left hand.';
+  var DECLINE_SITUP_NOTE_OLD = 'Arms across the chest. No plate in the left hand.';
+  function migrateDeclineSitup(s) {
+    (s.library || []).forEach(function (x) {
+      if (x.id !== 'decline-situp') return;
+      x.kind = 'lb';
+      if (!x.notes || x.notes === DECLINE_SITUP_NOTE_OLD) x.notes = DECLINE_SITUP_NOTE;
+      else if (!/RIGHT hand/i.test(x.notes) && !/no plate in the left/i.test(x.notes)) {
+        x.notes = (String(x.notes).replace(/\s+$/, '') + ' ' + DECLINE_SITUP_NOTE).trim();
+      }
+    });
+    (s.days || []).forEach(function (d) {
+      (d.items || []).forEach(function (it) {
+        if (it.ex !== 'decline-situp') return;
+        if (!it.note || it.note === DECLINE_SITUP_NOTE_OLD) it.note = DECLINE_SITUP_NOTE;
+        if (!(+it.reps) || +it.reps === 12) it.reps = 25;
+      });
+    });
+    var sessions = [];
+    Object.keys(s.logs || {}).sort().forEach(function (iso) {
+      var l = s.logs[iso];
+      (l && l.entries || []).forEach(function (en, idx) {
+        if (en.ex !== 'decline-situp') return;
+        en.kind = 'lb';
+        en.sets = Array.isArray(en.sets) ? en.sets : [];
+        en.sets.forEach(function (st) { st.w = num(st.w, 0); st.r = num(st.r, 0); });
+        sessions.push({ iso: iso, en: en, idx: idx });
+      });
+    });
+    // Latest session: if he logged 25/25/23 (or noted a 10 lb plate) as bodyweight, record the 10 lb he used.
+    if (sessions.length) {
+      var last = sessions[sessions.length - 1].en;
+      var reps = last.sets.map(function (st) { return +st.r || 0; });
+      var allZero = last.sets.every(function (st) { return !(+st.w); });
+      var note = String(last.notes || last.note || '');
+      var looksWeighted = /(?:\b10\s*lb\b|plate)/i.test(note) || (reps.length === 3 && reps[0] === 25 && reps[1] === 25 && reps[2] === 23);
+      if (allZero && last.sets.length && looksWeighted) last.sets.forEach(function (st) { st.w = 10; });
+    }
+    if (!s.exCfg) s.exCfg = {};
+    if (!s.exCfg['decline-situp']) s.exCfg['decline-situp'] = { rmin: 25, rmax: 25, inc: 5 };
+  }
+    // Upgrades any older saved shape in place. Never drops logged data.
   function migrate(s) {
     var from = s.v || 1;
     var b = seedState();
@@ -158,6 +199,9 @@
     if (s.nudgeDismissed == null) s.nudgeDismissed = null;
     // v12: append the jump-rope checkup question once; never duplicate or rewrite edits.
     if (from < 12) s.checkupPrep = CP.ensureJumpRopeQuestion(s.checkupPrep);
+    // v13: decline sit-ups become a weighted (right-hand plate) exercise.
+    // Past bodyweight sets stay in history at 0 lb. Custom program notes are kept.
+    if (from < 13) migrateDeclineSitup(s);
     s.v = SCHEMA;
     return s;
   }

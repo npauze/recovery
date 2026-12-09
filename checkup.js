@@ -5,11 +5,13 @@
   var QUESTIONS = [
     'Is urolithin A worth taking for recovery?',
     'When can I stop wearing the brace / start weaning it?',
-    'When can I start loading the left arm beyond ~8 lb, and what\'s the progression?',
+    'When can I start loading the left arm beyond 10 lb, and what\'s the progression?',
     'Any limits on pulling/pressing with the right arm or cardio?',
     'When can I start using a real jump rope?'
   ];
   var JUMP_ROPE_Q = QUESTIONS[4];
+  var CAP_Q_OLD = 'When can I start loading the left arm beyond ~8 lb, and what\'s the progression?';
+  var CAP_Q_NEW = QUESTIONS[2];
 
   function shortDate(iso) {
     if (!iso) return '';
@@ -239,7 +241,16 @@
     return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
   }
 
+  // v14: the left-arm limit moved from ~8 lb to 10 lb. Rewrite only the untouched seeded question;
+  // anything he edited or wrote himself is left alone.
+  function updateCapQuestion(prep) {
+    var out = normalize(prep);
+    out.questions.forEach(function (q) { if (q.text === CAP_Q_OLD) q.text = CAP_Q_NEW; });
+    return out;
+  }
+
   var api = {
+    updateCapQuestion: updateCapQuestion, CAP_Q_OLD: CAP_Q_OLD,
     QUESTIONS: QUESTIONS, JUMP_ROPE_Q: JUMP_ROPE_Q, seed: seed, normalize: normalize,
     hasJumpRopeQuestion: hasJumpRopeQuestion, ensureJumpRopeQuestion: ensureJumpRopeQuestion, isOpen: isOpen,
     shortDate: shortDate, fmtClock: fmtClock, addDays: addDays,

@@ -226,7 +226,7 @@ window.SEED = (function () {
       ['collagen', 'Collagen 15 g + vitamin C (optional)']
     ],
     questions: [
-      'Can the left-arm load cap move past ~8 lb, and if so, to what?',
+      'Can the left-arm load cap move past 10 lb, and if so, to what?',
       'When can I start light resisted left elbow flexion or supination?',
       'Brace: keep it, wean it, or any remaining ROM limit?',
       'Do you want me in formal PT now?',

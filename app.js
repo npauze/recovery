@@ -37,7 +37,7 @@
   var W = window.WARM;
   var CP = window.CHECKUP;
   var Z2 = window.ZONE2;
-  var SCHEMA = 13;
+  var SCHEMA = 14;
   function seedDays() {
     return SEED.days.map(function (d) {
       return { id: d.id, name: d.name, focus: d.focus, weekdays: [], items: d.items.map(function (it) { var x = clone(it); x.id = uid(); return x; }) };
@@ -47,7 +47,7 @@
   function seedState() {
     return {
       v: SCHEMA,
-      settings: { surgery: '2026-10-26', checkup: '2026-12-08', cap: 8, step: 5, romTarget: 3, z2Target: 3, rpeOn: true, restOn: true, restSound: true, warmOn: true, nudgeOn: true },
+      settings: { surgery: '2026-10-26', checkup: '2026-12-08', cap: 10, step: 5, romTarget: 3, z2Target: 3, rpeOn: true, restOn: true, restSound: true, warmOn: true, nudgeOn: true },
       library: seedLibrary(),
       days: seedDays(),
       exCfg: {},
@@ -113,6 +113,31 @@
     }
     if (!s.exCfg) s.exCfg = {};
     if (!s.exCfg['decline-situp']) s.exCfg['decline-situp'] = { rmin: 25, rmax: 25, inc: 5 };
+  }
+  // v14: Quads + Push swaps its Bulgarian split squat for the step-up, permanently.
+  // Only that day changes. Glutes + Push keeps its split squat. The program item keeps its id, sets,
+  // reps, load, and note so logs stay linked. If the step-up is already on the day and the split
+  // squat is gone, nothing happens. If both are there, the split squat slot is dropped (no duplicate).
+  // If neither is there, nothing is added.
+  function migrateQuadsPushStepUp(s) {
+    (s.days || []).forEach(function (d) {
+      if (d.id !== 'quads-push' || !Array.isArray(d.items)) return;
+      var hasStep = d.items.some(function (it) { return it.ex === 'step-up-r'; });
+      var out = [];
+      d.items.forEach(function (it) {
+        if (it.ex !== 'bss-r') { out.push(it); return; }
+        if (hasStep) return;
+        it.ex = 'step-up-r';
+        it.alts = ['bss-r'].concat((it.alts || []).filter(function (a) { return a !== 'bss-r' && a !== 'step-up-r'; }));
+        hasStep = true;
+        out.push(it);
+      });
+      d.items = out;
+    });
+  }
+  // v14: left-arm cap 8 -> 10 lb (Dec 8 checkup). A cap he already changed is left alone.
+  function migrateCapTo10(s) {
+    if (s.settings && +s.settings.cap === 8) s.settings.cap = 10;
   }
     // Upgrades any older saved shape in place. Never drops logged data.
   function migrate(s) {
@@ -202,6 +227,13 @@
     // v13: decline sit-ups become a weighted (right-hand plate) exercise.
     // Past bodyweight sets stay in history at 0 lb. Custom program notes are kept.
     if (from < 13) migrateDeclineSitup(s);
+    // v14: Quads + Push step-up replaces the Bulgarian split squat, cap 8 -> 10 lb, cap checkup question text.
+    // Runs once. Logs, notes, and every other day are untouched.
+    if (from < 14) {
+      migrateQuadsPushStepUp(s);
+      migrateCapTo10(s);
+      s.checkupPrep = CP.updateCapQuestion(s.checkupPrep);
+    }
     s.v = SCHEMA;
     return s;
   }

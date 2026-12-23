@@ -37,7 +37,7 @@
   var W = window.WARM;
   var CP = window.CHECKUP;
   var Z2 = window.ZONE2;
-  var SCHEMA = 14;
+  var SCHEMA = 15;
   function seedDays() {
     return SEED.days.map(function (d) {
       return { id: d.id, name: d.name, focus: d.focus, weekdays: [], items: d.items.map(function (it) { var x = clone(it); x.id = uid(); return x; }) };
@@ -139,7 +139,175 @@
   function migrateCapTo10(s) {
     if (s.settings && +s.settings.cap === 8) s.settings.cap = 10;
   }
-    // Upgrades any older saved shape in place. Never drops logged data.
+  // v15: tendon-health work. Per training day: one main lift gets a slow tempo (3 s down, 3 s up) with a
+  // target about 10-15% lighter, and one chronically skipped accessory is swapped for an isometric hold
+  // block placed right after the first lift. Logs are never touched. Left-arm / rehab work is not touched.
+  var TENDON_PLAN = {
+    'quads-push': { tempo: ['sl-leg-press', 'leg-press', 'hack-squat', 'belt-squat'], hold: 'spanish-squat-hold', replace: ['pallof-r', 'pushdown-r'] },
+    'hams-pull': { tempo: ['sl-rdl-r', 'seated-curl', 'lying-curl'], hold: 'sl-calf-hold', replace: ['machine-crunch', 'rear-delt-r'] },
+    'glutes-push': { tempo: ['hip-thrust-machine'], hold: 'curl-hold-r', replace: ['bench-leg-raise', 'glute-kick', 'pushdown-r'] },
+    'quads-hams-pull': { tempo: ['hack-squat', 'belt-squat', 'leg-press', 'lying-curl'], hold: 'spanish-squat-hold', replace: ['dead-bug', 'seated-calf'] }
+  };
+  var TEMPO_NOTE = 'Tempo 3-0-3: 3 s down, 3 s up, every rep. Target is about 10\u201315% lighter than usual for the slow reps.';
+  var HOLD_NOTE = 'Tendon hold: 4 holds of 30\u201345 s, hard but not max (about RPE 7\u20138). Log the seconds held as reps. Build toward 45 s, then a 5th hold.';
+  var HOLD_IDS = { 'spanish-squat-hold': 1, 'wall-sit-hold': 1, 'sl-calf-hold': 1, 'curl-hold-r': 1 };
+  function holdAlts(id) {
+    if (id === 'spanish-squat-hold') return ['wall-sit-hold'];
+    return [];
+  }
+  // Latest logged working weight for an exercise on or before iso (any day). 0 if none.
+  function lastTopWeight(s, exId) {
+    var best = 0, keys = Object.keys(s.logs || {}).sort();
+    for (var i = keys.length - 1; i >= 0; i--) {
+      var l = s.logs[keys[i]];
+      var hit = (l && l.entries || []).filter(function (en) { return en.ex === exId && (en.sets || []).some(function (st) { return st.done; }); });
+      if (!hit.length) continue;
+      hit.forEach(function (en) {
+        var ds = en.sets.filter(function (st) { return st.done; });
+        var top = Math.max.apply(null, ds.map(function (st) { return +st.w || 0; }));
+        var ws = ds.filter(function (st) { return (+st.w || 0) >= top * 0.9 - 1e-9; });
+        best = Math.max.apply(null, ws.map(function (st) { return +st.w || 0; }));
+      });
+      return best;
+    }
+    return 0;
+  }
+  // ~12.5% lighter, rounded to a sensible step, kept within 10-15% lighter when a step allows it.
+  function tempoWeight(w, st) {
+    if (!(w > 0)) return 0;
+    st = st > 0 ? st : 5;
+    var cands = [], k;
+    for (k = 1; k < 400; k++) cands.push(Math.round(k * st * 100) / 100);
+    var inBand = cands.filter(function (x) { return x <= w * 0.9 + 1e-9 && x >= w * 0.85 - 1e-9; });
+    var pool = inBand.length ? inBand : cands.filter(function (x) { return x < w; });
+    if (!pool.length) return Math.max(0, Math.round((w - st) * 100) / 100);
+    var target = w * 0.875, best = pool[0];
+    pool.forEach(function (x) { if (Math.abs(x - target) < Math.abs(best - target) - 1e-9) best = x; });
+    return best;
+  }
+  function tempoStep(s, exId) {
+    var x = (s.library || []).filter(function (e) { return e.id === exId; })[0] || { name: '' };
+    var c = (s.exCfg || {})[exId] || {};
+    if (c.inc) return +c.inc;
+    if (/\bDB\b|dumbbell/i.test(x.name || '')) return 5;
+    return ({ quads: 10, hams: 10, hips: 10, calves: 10, core: 5, push: 5, pull: 5, delts: 2.5, arms: 2.5 })[x.cat] || 5;
+  }
+  // The weight the app would suggest next time for this slot on a green day (its current target).
+  function nextTargetWeight(s, it) {
+    try {
+      var ex = (s.library || []).filter(function (e) { return e.id === it.ex; })[0];
+      if (!ex || ex.kind !== 'lb') return 0;
+      var hist = [];
+      Object.keys(s.logs || {}).sort().forEach(function (k) {
+        ((s.logs[k] && s.logs[k].entries) || []).forEach(function (en) {
+          if (en.ex !== it.ex || en.kind !== 'lb') return;
+          var ds = (en.sets || []).filter(function (st) { return st.done; });
+          if (ds.length) hist.push({ date: k, sets: ds, pain: !!en.pain, kind: en.kind });
+        });
+      });
+      hist.reverse();
+      var c = (s.exCfg || {})[it.ex] || {};
+      var reps = it.reps || 10;
+      var rmin = c.rmin || Math.max(1, reps - 2), rmax = Math.max(rmin, c.rmax || reps + 2);
+      var inc = c.inc || tempoStep(s, it.ex);
+      var sg = P.suggest({ kind: 'lb', hist: hist, cfg: { rmin: rmin, rmax: rmax, inc: inc, retuneInc: c.retuneInc }, item: it, nSets: it.sets || 3, whoop: 'green',
+        safety: ex.safety, leftHold: ex.leftHold != null ? !!ex.leftHold : ex.safety === 'avoid', cap: s.settings && s.settings.cap });
+      return +(sg && sg.w) || 0;
+    } catch (e) { return 0; }
+  }
+  function migrateTendon(s) {
+    var libIds = {}; (s.library || []).forEach(function (x) { libIds[x.id] = 1; });
+    (s.days || []).forEach(function (d) {
+      var plan = TENDON_PLAN[d.id];
+      if (!plan || !Array.isArray(d.items)) return;
+      // 1) tempo lift
+      var tItem = null;
+      plan.tempo.some(function (ex) {
+        tItem = d.items.filter(function (it) { return it.ex === ex; })[0] || null;
+        return !!tItem;
+      });
+      if (tItem && !tItem.tempo) {
+        var last = nextTargetWeight(s, tItem) || lastTopWeight(s, tItem.ex) || +tItem.load || 0;
+        tItem.tempo = '3-0-3';
+        tItem.tempoW = tempoWeight(last, tempoStep(s, tItem.ex));
+        tItem.tempoBase = lastTempoLogKey(s, tItem.id);
+        if (String(tItem.note || '').indexOf('Tempo 3-0-3') < 0) tItem.note = (tItem.note ? String(tItem.note).replace(/\s+$/, '') + ' ' : '') + TEMPO_NOTE;
+      }
+      // 2) hold replaces one skipped accessory
+      var hasHold = d.items.some(function (it) { return HOLD_IDS[it.ex]; });
+      if (!hasHold) {
+        var slot = null;
+        plan.replace.some(function (ex) {
+          slot = d.items.filter(function (it) { return it.ex === ex; })[0] || null;
+          return !!slot;
+        });
+        if (slot && libIds[plan.hold]) {
+          slot.ex = plan.hold;
+          slot.sets = 4; slot.reps = 30; slot.load = 0;
+          slot.note = HOLD_NOTE;
+          slot.alts = holdAlts(plan.hold);
+        }
+        // Swap, don't add: if none of the skipped candidates is on the day, nothing is inserted.
+        if (slot && d.items.length > 2) {
+          var at = d.items.indexOf(slot);
+          if (at > 1) { d.items.splice(at, 1); d.items.splice(1, 0, slot); }
+        }
+      }
+    });
+    if (!s.exCfg) s.exCfg = {};
+    Object.keys(HOLD_IDS).forEach(function (id) { if (!s.exCfg[id]) s.exCfg[id] = { rmin: 30, rmax: 45, inc: 5 }; });
+  }
+  // Key of the latest log that has an entry for this program item: date + entry signature.
+  function lastTempoLogKey(s, itemId) {
+    var keys = Object.keys(s.logs || {}).sort(), out = '';
+    keys.forEach(function (k) {
+      ((s.logs[k] && s.logs[k].entries) || []).forEach(function (en) {
+        if (en.itemId === itemId && (en.sets || []).some(function (st) { return st.done; })) out = k;
+      });
+    });
+    return out;
+  }
+  // v15 (same upgrade): standing calf machine becomes the default calf exercise on Quads & Hams + Pull.
+  // Only a seated-calf slot is swapped; the slot keeps its id, sets, reps, and load. A calf the user
+  // swapped to something else, or removed, is left alone. Logs are never touched.
+  var STANDING_CALF_NOTE = 'Slow 3-second eccentric on every rep. Shoulders under the pads; no heavy left-hand grip.';
+  function migrateStandingCalf(s) {
+    var libIds = {}; (s.library || []).forEach(function (x) { libIds[x.id] = 1; });
+    if (!libIds['standing-calf']) return;
+    (s.days || []).forEach(function (d) {
+      if (d.id !== 'quads-hams-pull' || !Array.isArray(d.items)) return;
+      if (d.items.some(function (it) { return it.ex === 'standing-calf'; })) return;
+      var slot = d.items.filter(function (it) { return it.ex === 'seated-calf'; })[0];
+      if (!slot) return;
+      slot.ex = 'standing-calf';
+      slot.alts = ['seated-calf', 'lp-calf'];
+      var n = String(slot.note || '').trim();
+      slot.note = n && n.indexOf('3-second eccentric') < 0 ? n + ' ' + STANDING_CALF_NOTE : (n || STANDING_CALF_NOTE);
+    });
+  }
+  // v15 (same upgrade): one rest-pause isolation finisher per day, Whoop Green days only.
+  // Adds a cue to the item note (shown on the session card) and marks the slot it.rp so the card can
+  // show a small badge. No new inputs; logging is unchanged. Logs are never touched.
+  var RP_PLAN = {
+    'quads-push': ['leg-ext', 'sl-leg-ext'],
+    'hams-pull': ['seated-curl'],
+    'glutes-push': ['hip-abd', 'hip-add'],
+    'quads-hams-pull': ['lying-curl']
+  };
+  var RP_NOTE = 'Rest-pause finisher (Whoop Green only): on your last set, push to RPE 9–10, rest 15–20 s, get 3–5 more clean reps, rest 15–20 s, hit 2–3 more. Skip rest-pause on Yellow/Red.';
+  function migrateRestPause(s) {
+    (s.days || []).forEach(function (d) {
+      var cands = RP_PLAN[d.id];
+      if (!cands || !Array.isArray(d.items)) return;
+      if (d.items.some(function (it) { return it.rp; })) return;
+      var slot = null;
+      cands.some(function (ex) { slot = d.items.filter(function (it) { return it.ex === ex && !it.tempo; })[0] || null; return !!slot; });
+      if (!slot) return;
+      slot.rp = slot.ex;
+      if (String(slot.note || '').indexOf('Rest-pause finisher') < 0) slot.note = (slot.note ? String(slot.note).replace(/\s+$/, '') + ' ' : '') + RP_NOTE;
+    });
+  }
+  // Upgrades any older saved shape in place. Never drops logged data.
   function migrate(s) {
     var from = s.v || 1;
     var b = seedState();
@@ -234,6 +402,9 @@
       migrateCapTo10(s);
       s.checkupPrep = CP.updateCapQuestion(s.checkupPrep);
     }
+    // v15: tendon health. Slow tempo on one main lift per day, and one isometric hold block per day
+    // that replaces a chronically skipped accessory. Runs once. Logs are untouched.
+    if (from < 15) { migrateTendon(s); migrateStandingCalf(s); migrateRestPause(s); }
     s.v = SCHEMA;
     return s;
   }
@@ -457,10 +628,44 @@
     if (!h) return null;
     return { date: h.date, sets: h.sets, top: Math.max.apply(null, h.sets.map(function (s) { return s.w || 0; })), text: setsText(h.sets, h.kind), kind: h.kind };
   }
+  // v15 tempo lifts: history is kept per program slot when the same exercise is also done in another slot.
+  //  - a tempo slot uses only logs done in that slot (plus older logs with no slot);
+  //  - a normal slot ignores logs done in a tempo slot of the same exercise.
+  function tempoSlotIds(exId) {
+    var ids = {};
+    (state.days || []).forEach(function (d) { (d.items || []).forEach(function (it) { if (it.tempo && (!exId || it.ex === exId)) ids[it.id] = it; }); });
+    return ids;
+  }
+  function slotHist(exId, iso, kind, item) {
+    var h = histBefore(exId, iso, kind);
+    if (!item || !item.id) return h;
+    var tempo = tempoSlotIds(exId);
+    if (!Object.keys(tempo).length) return h;
+    var slotOf = {};
+    Object.keys(state.logs).forEach(function (k) { (state.logs[k].entries || []).forEach(function (en) { slotOf[en.id] = en.itemId || null; }); });
+    if (item.tempo) return h.filter(function (x) { var sl = slotOf[x.id]; return !sl || sl === item.id; });
+    // Logs from a tempo slot made before the tempo change were normal-speed sets and still count.
+    return h.filter(function (x) { var sl = slotOf[x.id]; return !(sl && tempo[sl] && x.date > (tempo[sl].tempoBase || '')); });
+  }
+  function tempoLoggedSince(item) {
+    var k = lastTempoLogKey(state, item.id);
+    return !!k && k > (item.tempoBase || '');
+  }
   function suggestFor(exId, item, whoop, iso, nSets) {
     var ex = exInfo(exId);
-    return P.suggest({ kind: ex.kind, hist: histBefore(exId, iso, ex.kind), cfg: cfgOf(exId, item), item: item, nSets: nSets, whoop: whoop,
+    var useItem = item && item.id ? item : null;
+    var sg = P.suggest({ kind: ex.kind, hist: slotHist(exId, iso, ex.kind, useItem), cfg: cfgOf(exId, item), item: item, nSets: nSets, whoop: whoop,
       safety: ex.safety, leftHold: leftHold(ex), cap: state.settings.cap });
+    // Until the tempo slot is logged once, its target is the lighter tempo weight.
+    if (useItem && useItem.tempo && useItem.ex === exId && +useItem.tempoW > 0 && ex.kind === 'lb' && !tempoLoggedSince(useItem)) {
+      sg.w = +useItem.tempoW;
+      if (sg.action !== 'pain' && sg.action !== 'blocked') {
+        sg.action = 'tempo'; sg.label = 'Tempo ' + useItem.tempo; sg.tone = 'info';
+        sg.why = 'Slow tempo: 3 s down, 3 s up. About 10–15% lighter than your usual weight. Once you log it, normal progression takes over from there.';
+      }
+      delete sg.repLo; delete sg.repHi;
+    }
+    return sg;
   }
   function entryItem(l, en) {
     var it = itemOf(l, en);
@@ -610,6 +815,12 @@
     return (kind === 'lb' ? (sg.w || sg.action !== 'start' ? sg.w + ' lb × ' : 'your weight × ') : '') + reps + ' reps · ' + sg.reps.length + (sg.reps.length === 1 ? ' set' : ' sets') + ' <span class="muted">(range ' + c.rmin + '–' + c.rmax + ')</span>';
   }
   var ARROW = { weight: '↑', rep: '↑', minutes: '↑', level: '↑', sets: '↑', tempo: '↑', hold: '→', repeat: '→', cap: '■', blocked: '■', pain: '■', deload: '↓', red: '↓', start: '•' };
+  // Rest-pause slot: '' if not a rest-pause exercise (or it was swapped), 'on' on Whoop Green, 'off' on Yellow/Red.
+  function rpBadge(en, l, iso) {
+    var it = itemOf(l, en);
+    if (!it || !it.rp || it.rp !== en.ex) return '';
+    return ((l && l.whoop) || 'green') === 'green' ? 'on' : 'off';
+  }
   function entryCard(en, ei, iso, l) {
     var ex = exInfo(en.ex, en), c = cfgOf(en.ex, itemOf(l, en));
     var last = lastPerf(en.ex, iso);
@@ -620,6 +831,7 @@
     var skipNudge = skippedLastTime(en.ex, dayIdForSkip, iso);
     var skipEarly = skipStreak(en.ex, dayIdForSkip, iso) >= 2;
     var coachNote = coachNoteOf(en.ex);
+    var rp = rpBadge(en, l, iso);
     var sg = suggestFor(en.ex, entryItem(l, en), l.whoop, iso, ex.kind === 'min' ? 1 : en.sets.length || 1);
     var ctx = { last: last && last.kind === en.kind ? last : null, prs: entryPRs(en, iso), lastDone: -1, firstUndone: -1 };
     en.sets.forEach(function (s, i) { if (s.done) ctx.lastDone = i; else if (ctx.firstUndone < 0) ctx.firstUndone = i; });
@@ -627,7 +839,8 @@
     return '<div class="card ex' + (all ? ' done' : '') + (ex.safety === 'avoid' || en.pain ? ' flag' : '') + '" id="ex-' + esc(en.id) + '">' +
       '<div class="ex-head"><button class="check' + (all ? ' on' : '') + '" data-act="edone" data-e="' + ei + '" aria-label="Mark exercise done">' + (all ? '✓' : '') + '</button>' +
       '<div class="grow"><div class="ex-name">' + esc(ex.name) + '</div>' + badge(ex.safety) +
-      (skipEarly ? ' <span class="badge warn skip-early">skipped 2x \u2014 do it early</span>' : '') + '</div>' +
+      (skipEarly ? ' <span class="badge warn skip-early">skipped 2x \u2014 do it early</span>' : '') +
+      (rp ? ' <span class="badge ' + (rp === 'on' ? 'ok' : 'warn') + ' rp-badge">' + (rp === 'on' ? 'Rest-pause (Green)' : 'No rest-pause today') + '</span>' : '') + '</div>' +
       '<button class="btn sm icon" data-act="adjust" data-e="' + ei + '" aria-label="Adjust targets and progression"><svg viewBox="0 0 24 24" class="ico"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>' +
       '<button class="btn sm ghost" data-act="swap" data-e="' + ei + '">Swap</button></div>' +
       (ex.safety === 'avoid' ? '<div class="callout bad"><b>Loads the left arm</b>Not until your surgeon clears it. Tap Swap for a safe option.</div>' : '') +

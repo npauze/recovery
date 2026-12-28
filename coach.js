@@ -10,6 +10,9 @@
     if (!sets || !sets.length) return '';
     if (kind === 'min') return sets.map(function (s) { return s.w + ' min' + (s.lv ? ' L' + s.lv : ''); }).join(', ');
     if (kind === 'none') return sets.map(function (s) { return String(s.r); }).join(', ') + ' reps';
+    if (kind === 'sec') return sets.map(function (s) {
+      return ((+s.w > 0) ? s.w + ' lb ' + MUL + ' ' : '') + s.r + ' s' + (s.rpe ? ' @ RPE ' + s.rpe : '');
+    }).join(', ');
     return sets.map(function (s) {
       var t = (s.w || 0) + MUL + s.r;
       if (s.rpe) t += ' @ RPE ' + s.rpe;
@@ -20,6 +23,7 @@
   function formatTarget(kind, sg) {
     if (!sg) return '';
     if (kind === 'min') return sg.mins + ' min' + (sg.lv ? ' L' + sg.lv : '');
+    if (kind === 'sec') return holdTarget(sg);
     var reps = sg.reps || [];
     var same = reps.length && reps.every(function (r) { return r === reps[0]; });
     var lo = same ? (sg.repLo || reps[0]) : 0;
@@ -27,6 +31,13 @@
     var rtxt = range ? lo + '\u2013' + sg.repHi : (same ? reps[0] + ' ' + MUL + ' ' + reps.length : reps.join(', '));
     if (kind === 'none') return rtxt + ' reps';
     return (sg.w || 0) + ' lb ' + MUL + ' ' + rtxt;
+  }
+
+  function holdTarget(sg) {
+    var reps = sg.reps || [];
+    var same = reps.length && reps.every(function (r) { return r === reps[0]; });
+    var t = same ? reps.length + ' ' + MUL + ' ' + reps[0] + ' s' : reps.map(function (r) { return r + ' s'; }).join(', ');
+    return (+sg.w > 0 ? sg.w + ' lb ' + MUL + ' ' : '') + t;
   }
 
   // Skipped-last-time nudge. Timed items (cardio, kind 'min') get a minutes ask, never "sets".
@@ -48,6 +59,8 @@
     else if (sg.action === 'deload' || sg.action === 'red') tag = ' (deload)';
     else if (sg.action === 'repeat') tag = ' (repeat)';
     if (kind === 'min') return name + ' ' + sg.mins + ' min' + (sg.lv ? ' L' + sg.lv : '') + tag;
+    if (kind === 'sec') return name + ' ' + holdTarget(sg) + tag;
+    if (sg.rpeCap) tag += ' (cap RPE ' + sg.rpeCap + ')';
     var reps = sg.reps || [];
     var same = reps.length && reps.every(function (r) { return r === reps[0]; });
     var lo = same ? (sg.repLo || reps[0]) : 0;
@@ -82,7 +95,7 @@
     var anyBeat = false, anyMiss = n && sets.length < n;
     for (var i = 0; i < sets.length; i++) {
       var s = sets[i], tr = sg.reps ? sg.reps[Math.min(i, sg.reps.length - 1)] : 0;
-      if (kind === 'none') {
+      if (kind === 'none' || (kind === 'sec' && !(+sg.w))) {
         if (s.r > tr) anyBeat = true;
         else if (s.r < tr) anyMiss = true;
       } else if ((s.w || 0) > sg.w || ((s.w || 0) === sg.w && s.r > tr)) anyBeat = true;
@@ -104,7 +117,7 @@
     (o.exercises || []).forEach(function (ex) {
       var vs = ex.vs || 'hit';
       if (vs === 'baseline') vs = 'baseline set';
-      lines.push(ex.name + ' — ' + vs);
+      lines.push(ex.name + (ex.twists ? ' — ' + ex.twists : '') + ' — ' + vs);
       if (ex.setsLine) lines.push('  ' + ex.setsLine);
       if (ex.targetLine && vs !== 'baseline set') lines.push('  Target was ' + ex.targetLine);
       if (ex.prs && ex.prs.length) lines.push('  PR: ' + ex.prs.join(', '));

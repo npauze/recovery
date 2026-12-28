@@ -10,7 +10,7 @@
   // working sets = done sets within 10% of the session's top weight (ignores warm-ups)
   function working(sets) { if (!sets || !sets.length) return []; var top = maxOf(sets, W); return sets.filter(function (s) { return W(s) >= top * 0.9 - 1e-9; }); }
   function vol(sets, kind) {
-    return (sets || []).reduce(function (a, s) { return a + (kind === 'min' ? W(s) : kind === 'none' ? R(s) : W(s) * R(s)); }, 0);
+    return (sets || []).reduce(function (a, s) { return a + (kind === 'min' ? W(s) : kind === 'none' || kind === 'sec' ? R(s) : W(s) * R(s)); }, 0);
   }
   // ~10% lighter, rounded to the exercise's weight step, and always actually lighter
   function deload(w, inc) { var st = inc > 0 ? inc : 2.5; var x = Math.round(w * 0.9 / st) * st; if (x >= w) x = w - st; return Math.max(0, r2(x)); }
@@ -35,7 +35,47 @@
   /* o: { kind: 'lb'|'none'|'min', hist: [{date, sets:[done sets], pain}] most recent first,
           cfg: {rmin, rmax, inc, minInc, lvInc}, item: {sets, reps, load}, nSets, whoop,
           safety: 'safe'|'caution'|'avoid', leftHold: bool, cap: number } */
+  // Isometric holds: r is seconds, w is optional weight. Weight is never increased automatically.
+  function suggestHold(o) {
+    var c = o.cfg || {}, it = o.item || {}, H = o.hist || [], whoop = o.whoop || 'green';
+    var rmin = c.rmin || 30, rmax = Math.max(rmin, c.rmax || 45);
+    var n = Math.max(1, o.nSets || it.sets || 4);
+    var lh = !!o.leftHold && o.cap != null, cap = +o.cap;
+    var painLast = !!(H.length && H[0].pain);
+    var last = H.filter(function (h) { return h.sets && h.sets.length; })[0] || null;
+    if (painLast && last && n > last.sets.length) n = last.sets.length;
+    function fill(v) { var a = []; for (var i = 0; i < n; i++) a.push(typeof v === 'function' ? v(i) : v); return a; }
+    var res = { action: 'start', label: 'Start', tone: 'info', why: 'First time: hold steady and stop well short of failure.', w: 0, reps: [], mins: 0, lv: 0, sets: n, last: last, rmin: rmin, rmax: rmax };
+    var w = last ? maxOf(last.sets, W) : (+it.load || 0);
+    if (last && !(w > 0) && it.holdDefaultW && last.date <= (it.holdDefaultAfter || '')) w = +it.holdDefaultW;
+    if (lh) w = Math.min(w, cap);
+    res.w = w;
+    if (!last) {
+      res.reps = fill(clamp(+it.reps || rmin, 1, 999));
+      if (whoop === 'red' && w > 0) res.w = deload(w, c.inc || 5);
+      if (painLast) { res.action = 'pain'; res.label = 'Hold (pain)'; res.tone = 'bad'; res.why = 'You flagged pain or discomfort last time, so no increase. Keep it pain-free.'; }
+      return res;
+    }
+    var secs = last.sets.map(R);
+    function lastR(i) { return secs[Math.min(i, secs.length - 1)] || rmin; }
+    var best = maxOf(secs, function (r) { return r; });
+    var allBest = secs.every(function (r) { return r >= best; });
+    var rp = last.sets.map(function (s) { return +s.rpe || 0; }).filter(Boolean);
+    var allRated = rp.length > 0 && rp.length === last.sets.length;
+    if (o.safety === 'avoid') { res.action = 'blocked'; res.label = 'Hold'; res.tone = 'bad'; res.reps = fill(lastR); res.why = 'Loads the left arm: no progression until your surgeon clears it.'; }
+    else if (painLast) { res.action = 'pain'; res.label = 'Hold (pain)'; res.tone = 'bad'; res.reps = fill(lastR); res.why = 'You flagged pain or discomfort last time, so no increase. Keep it pain-free. Stop and call your surgeon for sharp pain, a pop, new swelling, or numbness.'; }
+    else if (whoop === 'red') { res.action = 'red'; res.label = 'Easy day'; res.tone = 'bad'; res.w = w > 0 ? deload(w, c.inc || 5) : 0; res.reps = fill(lastR); res.why = 'Whoop red: lighter, fewer sets, nothing to failure.'; }
+    else if (whoop === 'yellow') { res.action = 'repeat'; res.label = 'Repeat last'; res.tone = 'warn'; res.reps = fill(lastR); res.why = 'Whoop yellow: same hold times as last time, no increase.'; }
+    else if (allRated && Math.max.apply(null, rp) >= 10) { res.action = 'hold'; res.label = 'Repeat'; res.tone = 'warn'; res.reps = fill(lastR); res.why = 'Last time was all-out (RPE 10). Repeat these hold times with steady form.'; }
+    else if (best < rmin) { res.action = 'hold'; res.label = 'Build'; res.tone = 'warn'; res.reps = fill(rmin); res.why = 'Aim for ' + rmin + ' s on every hold.'; }
+    else if (!allBest) { res.action = 'rep'; res.label = 'Match best'; res.tone = 'ok'; res.reps = fill(best); res.why = 'Even out to your best hold (' + best + ' s) on every set.'; }
+    else if (best >= rmax) { res.action = 'hold'; res.label = 'At goal'; res.tone = 'ok'; res.reps = fill(best); res.why = 'You reached ' + best + ' s on every hold. Keep it steady, or add a hold if it feels easy.'; }
+    else { var nx = Math.min(rmax, best + 5); res.action = 'rep'; res.label = '+' + (nx - best) + ' s'; res.tone = 'ok'; res.reps = fill(nx); res.why = 'Nice work. Hold for ' + nx + ' s on every set.'; }
+    return res;
+  }
+
   function suggest(o) {
+    if (o.kind === 'sec') return suggestHold(o);
     var k = o.kind || 'lb', c = o.cfg || {}, it = o.item || {}, H = o.hist || [], whoop = o.whoop || 'green';
     var rmin = c.rmin || 8, rmax = Math.max(rmin, c.rmax || 12), inc = c.inc || 5;
     var n = Math.max(1, o.nSets || it.sets || 3);
@@ -216,6 +256,12 @@
       if (LV(s) > 0 && LV(s) > maxOf(all, LV)) out.push({ t: 'level', label: 'Level PR' });
       return out;
     }
+    if (k === 'sec') {
+      if (R(s) > maxOf(all, R)) out.push({ t: 'seconds', label: 'Longest hold' });
+      if (W(s) > 0 && W(s) > maxOf(all, W)) out.push({ t: 'weight', label: 'Weight PR' });
+      if (volPR) out.push({ t: 'volume', label: 'Total time PR' });
+      return out;
+    }
     if (k === 'none') {
       if (R(s) > maxOf(all, R)) out.push({ t: 'reps', label: 'Rep PR' });
       if (volPR) out.push({ t: 'volume', label: 'Volume PR' });
@@ -237,6 +283,10 @@
     if (!l) return null;
     if (kind === 'min') return W(s) > W(l) || (W(s) === W(l) && LV(s) > LV(l)) ? 1 : W(s) === W(l) && LV(s) === LV(l) ? 0 : -1;
     if (kind === 'none') return R(s) > R(l) ? 1 : R(s) === R(l) ? 0 : -1;
+    if (kind === 'sec') {
+      if (W(s) !== W(l)) return W(s) > W(l) && R(s) >= R(l) ? 1 : W(s) < W(l) && R(s) <= R(l) ? -1 : 0;
+      return R(s) > R(l) ? 1 : R(s) === R(l) ? 0 : -1;
+    }
     if (W(s) === W(l)) return R(s) > R(l) ? 1 : R(s) === R(l) ? 0 : -1;
     if (W(s) > W(l)) return R(s) >= R(l) || epley(W(s), R(s)) >= epley(W(l), R(l)) ? 1 : -1;
     return epley(W(s), R(s)) > epley(W(l), R(l)) ? 1 : -1;

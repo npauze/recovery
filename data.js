@@ -45,11 +45,11 @@ window.SEED = (function () {
   lib('seated-calf', 'Seated calf raise', 'calves', 'lb', 'safe', "Machine pad on the knees. Don't hold a heavy DB in the left hand.");
   lib('lp-calf', 'Leg-press calf raise', 'calves', 'lb', 'safe', 'Feet on the lower edge; hands off the handles.');
   lib('standing-calf', 'Standing calf machine', 'calves', 'lb', 'safe', 'Shoulders under the pads. No heavy left-hand grip.');
-  // v15: tendon-health isometric holds. Reps only: log the seconds held as reps.
-  lib('spanish-squat-hold', 'Spanish squat hold', 'quads', 'none', 'safe', 'Band behind the knees, anchored behind you. Sit back to about 60–90° and hold. Hard but not max. Log the seconds held as reps.');
-  lib('wall-sit-hold', 'Wall sit hold', 'quads', 'none', 'safe', 'Back on the wall, thighs near parallel, hold. Hard but not max. Log the seconds held as reps.');
-  lib('sl-calf-hold', 'Single-leg calf raise hold, top', 'calves', 'none', 'safe', 'Rise onto the ball of one foot and hold at the top. Right hand on a wall or rail for balance only. Log the seconds held as reps.');
-  lib('curl-hold-r', 'Curl hold at 90°, right arm', 'arms', 'none', 'safe', 'Right arm only, elbow bent 90°, holding a light dumbbell or cable handle. Left arm stays relaxed and unloaded. Hard but not max. Log the seconds held as reps.');
+  // v15: tendon-health isometric holds. v16: logged in seconds, with an optional weight.
+  lib('spanish-squat-hold', 'Spanish squat hold', 'quads', 'sec', 'safe', 'Band behind the knees, anchored behind you. Sit back to about 60–90° and hold. Hard but not max. Use the timer or enter seconds.');
+  lib('wall-sit-hold', 'Wall sit hold', 'quads', 'sec', 'safe', 'Back on the wall, thighs near parallel, hold. Hard but not max. Use the timer or enter seconds.');
+  lib('sl-calf-hold', 'Single-leg calf raise hold, top', 'calves', 'sec', 'safe', 'Rise onto the ball of one foot and hold at the top. Right hand on a wall or rail for balance only. Use the timer or enter seconds.');
+  lib('curl-hold-r', 'Curl hold at 90°, right arm', 'arms', 'sec', 'safe', 'Right arm only, elbow bent 90°, holding a light dumbbell or cable handle. Left arm stays relaxed and unloaded. Hard but not max. Use the timer or enter seconds.');
   // Core
   lib('dead-bug', 'Dead bugs', 'core', 'none', 'safe', 'Slow. Low back stays down. 8/side. No weight in the left hand.');
   lib('heel-taps', 'Heel taps', 'core', 'none', 'safe', 'On your back, small range, no reaching with the left.');
@@ -58,8 +58,8 @@ window.SEED = (function () {
   lib('machine-crunch', 'Machine crunch (pads)', 'core', 'lb', 'caution', 'Use pads, not handles or a rope, if both arms would have to pull.');
   lib('cable-crunch', 'Cable crunch, left arm passive', 'core', 'lb', 'caution', 'Only if the left arm stays completely unloaded: no pulling, no hanging on the rope.');
   lib('pallof-r', 'Pallof press, right only', 'core', 'lb', 'caution', 'Light to moderate, standing or half-kneeling. Skip if the left arm starts to brace.');
-  lib('suitcase-hold-r', 'Suitcase hold, right hand', 'core', 'lb', 'safe', 'Short holds. Left arm free. No left-hand carry.');
-  lib('plank', 'Hand or forearm plank', 'core', 'none', 'avoid', 'Puts body weight through the left arm. Not until cleared.');
+  lib('suitcase-hold-r', 'Suitcase hold, right hand', 'core', 'sec', 'safe', 'Short holds. Left arm free. No left-hand carry.');
+  lib('plank', 'Hand or forearm plank', 'core', 'sec', 'avoid', 'Puts body weight through the left arm. Not until cleared.');
   lib('hanging-raise', 'Hanging leg raise', 'core', 'none', 'avoid', 'Hanging loads the repair. Not until cleared.');
   lib('bird-dog', 'Bird-dog', 'core', 'none', 'avoid', 'Weight goes through the left hand. Not until cleared.');
   // Push (right)
@@ -112,7 +112,7 @@ window.SEED = (function () {
       items: [
         it('belt-squat', 3, 10, 0, '', ['hack-squat', 'leg-press', 'v-squat']),
         it('leg-press', 3, 10, 0, 'Tempo 3-0-3: 3 s down, 3 s up, every rep. Target is about 10–15% lighter than usual for the slow reps.', ['sl-leg-press', 'hack-squat']),
-        it('spanish-squat-hold', 4, 30, 0, 'Tendon hold: 4 holds of 30–45 s, hard but not max (about RPE 7–8). Log the seconds held as reps. Build toward 45 s, then a 5th hold.', ['wall-sit-hold']),
+        it('spanish-squat-hold', 4, 30, 0, 'Tendon hold: 4 holds of 30–45 s, hard but not max (about RPE 7–8). Use the timer or enter seconds. Build toward 45 s, then a 5th hold.', ['wall-sit-hold']),
         it('walk-lunge-r', 3, 8, 0, '', ['bss-r', 'rev-lunge-r', 'bw-split-squat', 'step-up-r']),
         it('leg-ext', 3, 12, 0, 'Rest-pause finisher (Whoop Green only): on your last set, push to RPE 9–10, rest 15–20 s, get 3–5 more clean reps, rest 15–20 s, hit 2–3 more. Skip rest-pause on Yellow/Red.', ['sl-leg-ext']),
         it('machine-press-r', 3, 10, 0, '', ['db-bench-r', 'landmine-r', 'pec-deck-r']),
@@ -127,7 +127,7 @@ window.SEED = (function () {
       items: [
         it('seated-curl', 3, 12, 0, 'Rest-pause finisher (Whoop Green only): on your last set, push to RPE 9–10, rest 15–20 s, get 3–5 more clean reps, rest 15–20 s, hit 2–3 more. Skip rest-pause on Yellow/Red.', ['lying-curl', 'sl-curl']),
         it('sl-rdl-r', 3, 8, 0, '8/leg. Dumbbell in the right hand only. Tempo 3-0-3: 3 s down, 3 s up, every rep. Target is about 10–15% lighter than usual for the slow reps.', ['back-ext', 'reverse-hyper']),
-        it('sl-calf-hold', 4, 30, 0, 'Tendon hold: 4 holds of 30–45 s, hard but not max (about RPE 7–8). Log the seconds held as reps. Build toward 45 s, then a 5th hold.', []),
+        it('sl-calf-hold', 4, 30, 0, 'Tendon hold: 4 holds of 30–45 s, hard but not max (about RPE 7–8). Use the timer or enter seconds. Build toward 45 s, then a 5th hold.', []),
         it('back-ext', 3, 10, 0, "Arms across the chest. Don't push off with the left getting in or out.", ['reverse-hyper', 'sl-rdl-r']),
         it('sl-curl', 3, 10, 0, '10/leg.', ['lying-curl', 'seated-curl', 'nordic-curl']),
         it('cs-row-r', 3, 10, 0, '', ['cable-row-r', 'machine-row-r']),
@@ -141,7 +141,7 @@ window.SEED = (function () {
       focus: 'Glute-focused hip work, then the same right-arm press block as Quads + Push. Left hand stays off handles and pads.',
       items: [
         it('hip-thrust-machine', 3, 10, 0, 'Belt or pad over the hips. Left hand off the handles. Tempo 3-0-3: 3 s down, 3 s up, every rep. Target is about 10–15% lighter than usual for the slow reps.', ['glute-bridge', 'sl-glute-bridge']),
-        it('curl-hold-r', 4, 30, 0, 'Tendon hold: 4 holds of 30–45 s, hard but not max (about RPE 7–8). Log the seconds held as reps. Build toward 45 s, then a 5th hold.', []),
+        it('curl-hold-r', 4, 30, 35, 'Tendon hold: 4 holds of 30–45 s, hard but not max (about RPE 7–8). Use the timer or enter seconds. Build toward 45 s, then a 5th hold.', []),
         it('bss-r', 3, 8, 0, '8/leg. Weight in the right hand only.', ['step-up-r', 'walk-lunge-r', 'rev-lunge-r']),
         it('glute-kick', 3, 12, 0, 'Chest pad only. Left arm relaxed, not bracing.', ['cable-kickback', 'cable-abd']),
         it('hip-abd', 3, 12, 0, 'Rest-pause finisher (Whoop Green only): on your last set, push to RPE 9–10, rest 15–20 s, get 3–5 more clean reps, rest 15–20 s, hit 2–3 more. Skip rest-pause on Yellow/Red.', ['cable-abd', 'hip-add']),
@@ -157,8 +157,9 @@ window.SEED = (function () {
       focus: 'Moderate quad and hamstring volume, a short right-arm pull block, and core. Not another heavy squat day. Same left-arm rules.',
       items: [
         it('hack-squat', 3, 12, 0, "Back on the pad. Don't hang on the left handle. Tempo 3-0-3: 3 s down, 3 s up, every rep. Target is about 10–15% lighter than usual for the slow reps.", ['belt-squat', 'leg-press', 'v-squat']),
-        it('spanish-squat-hold', 4, 30, 0, 'Tendon hold: 4 holds of 30–45 s, hard but not max (about RPE 7–8). Log the seconds held as reps. Build toward 45 s, then a 5th hold.', ['wall-sit-hold']),
+        it('spanish-squat-hold', 4, 30, 0, 'Tendon hold: 4 holds of 30–45 s, hard but not max (about RPE 7–8). Use the timer or enter seconds. Build toward 45 s, then a 5th hold.', ['wall-sit-hold']),
         it('sl-leg-press', 2, 10, 0, '10/leg. Left arm in your lap, not on the handles.', ['rev-lunge-r', 'bss-r', 'leg-press']),
+        it('sl-leg-ext', 3, 12, 130, '12/leg. Cap at RPE 9. Left arm relaxed; no need to grip with the left.', ['leg-ext']),
         it('lying-curl', 3, 12, 0, 'Controlled reps. No left-hand gripping. Rest-pause finisher (Whoop Green only): on your last set, push to RPE 9–10, rest 15–20 s, get 3–5 more clean reps, rest 15–20 s, hit 2–3 more. Skip rest-pause on Yellow/Red.', ['seated-curl', 'sl-curl', 'nordic-curl']),
         it('standing-calf', 3, 12, 0, 'Slow 3-second eccentric on every rep. Shoulders under the pads; no heavy left-hand grip.', ['seated-calf', 'lp-calf']),
         it('cs-row-r', 3, 10, 0, '', ['cable-row-r', 'machine-row-r']),
@@ -173,6 +174,15 @@ window.SEED = (function () {
   var RP_SEED = { 'quads-push': 'leg-ext', 'hams-pull': 'seated-curl', 'glutes-push': 'hip-abd', 'quads-hams-pull': 'lying-curl' };
   days.forEach(function (dd) {
     (dd.items || []).forEach(function (x) { if (RP_SEED[dd.id] === x.ex) x.rp = x.ex; });
+  });
+
+  // v16: seeded slow-tempo lifts carry the tempo flag as well as the note.
+  days.forEach(function (dd) {
+    (dd.items || []).forEach(function (x) {
+      if (String(x.note || '').indexOf('Tempo 3-0-3') >= 0) x.tempo = '3-0-3';
+      if (x.ex === 'standing-calf') x.ecc = 3;
+      if (dd.id === 'quads-hams-pull' && x.ex === 'sl-leg-ext') x.rpeCap = 9;
+    });
   });
 
   // Default rest between sets, in seconds. Rule by muscle group, with per-exercise overrides.

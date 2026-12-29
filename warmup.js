@@ -71,10 +71,10 @@
     var list = [
       {
         id: 'cardio',
-        title: '5 min easy cardio',
-        detail: leg
-          ? 'Incline walk.'
-          : 'Bike, arms-free or right hand only (no rower/SkiErg \u2014 protects left arm).'
+        title: opts.legacy ? '5 min easy cardio' : 'Zone 2 warm-up \u2014 10 min',
+        detail: opts.legacy
+          ? (leg ? 'Incline walk.' : 'Bike, arms-free or right hand only (no rower/SkiErg \u2014 protects left arm).')
+          : 'Bike (hands-free), incline walk, or stairs. Keep your left arm unloaded; no rower/SkiErg.'
       },
       {
         id: 'dynamic',
@@ -120,7 +120,12 @@
 
   function line(done, total) { return 'Warm-up: ' + status(done, total).label; }
 
-  var api = { IDS: IDS, LEG_IDS: LEG_IDS, PLYO_DETAIL: PLYO_DETAIL, isLegFocused: isLegFocused, idsFor: idsFor,
+  function z2Line(l) {
+    var m = l && l.z2Warmup ? +l.z2Warmup.min : 0;
+    return 'Zone 2 warm-up: ' + (m > 0 ? m + ' min \u2713' : 'skipped');
+  }
+
+  var api = { z2Line: z2Line, IDS: IDS, LEG_IDS: LEG_IDS, PLYO_DETAIL: PLYO_DETAIL, isLegFocused: isLegFocused, idsFor: idsFor,
     firstLift: firstLift, rampStep: rampStep, roundRamp: roundRamp,
     rampWeights: rampWeights, fmtW: fmtW, items: items, status: status, line: line };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.WARM = api;

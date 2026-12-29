@@ -135,6 +135,7 @@
       var wu = String(o.warmup);
       lines.push(/^warm-up:/i.test(wu) ? wu : 'Warm-up: ' + wu);
     }
+    if (o.z2Warmup) lines.push(o.z2Warmup);
     if (o.rom) lines.push('ROM today: ' + (o.rom.done ? 'yes (' + o.rom.count + ' of ' + o.rom.target + ')' : 'no'));
     if (o.nextLine) { lines.push(''); lines.push('Next time (Whoop green): ' + o.nextLine); }
     return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
@@ -169,6 +170,7 @@
     var z2line = 'Zone 2: ' + (z2.sessions || 0) + ' of ' + z2t + ' sessions';
     if (z2.withMin && z2.minutes) z2line += ' (' + z2.minutes + ' min)';
     lines.push(z2line);
+    if (o.z2 && o.z2.warmups != null) lines.push('Zone 2 this week: ' + (z2.minutes || 0) + ' min (goal 150–210 min, last 7 days)');
     if (o.missed && o.missed.length) lines.push('Missed targets: ' + o.missed.map(function (m) { return m.name + ' (' + m.dateLabel + ')'; }).join('; '));
     else lines.push('Missed targets: none');
     if (o.notDone && o.notDone.length) lines.push('Not done this week: ' + o.notDone.join(', '));

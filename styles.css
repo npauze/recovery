@@ -390,3 +390,22 @@ details.checkup-card[open] .checkup-sum .chev::before { content: '\25be'; }
 .item-row.twist-row { flex-wrap: wrap; gap: 0 8px; }
 .item-row.twist-row > .grow { flex: 1 1 auto; }
 .item-row.twist-row > .twists { order: 3; flex: 0 0 100%; margin-bottom: 0; }
+
+/* v21: prominent Zone 2 warm-up */
+.twist.zone2 { --tw: #0f766e; --tw-bg: #ccfbf1; }
+.card.z2-warmup { border: 2px solid #0f766e; padding: 14px; scroll-margin-top: calc(66px + var(--sat)); }
+.card.z2-warmup .twists { margin-top: 0; }
+.z2-warmup h3 { margin: 10px 0 4px; font-size: 21px; line-height: 1.25; }
+.z2-warmup > p { margin: 0 0 12px; }
+.z2-warmup #hold-clock, #z2-warmup-clock { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+.z2-warmup .hold-timer { margin: 10px 0 8px; }
+.z2-warmup .btn { min-height: 46px; }
+.z2-warmup-done { margin: 10px 0; gap: 8px; flex-wrap: wrap; }
+.z2-warmup-week { margin-top: 10px; }
+.card.z2-warmup.done { border-color: var(--ok); background: var(--ok-soft); }
+.z2-week-minutes { display: flex; flex-direction: column; gap: 2px; width: 100%; margin-top: 8px; font-size: 14px; }
+@media (prefers-color-scheme: dark) {
+  .twist.zone2 { --tw: #0f766e; --tw-bg: #123a3a; }
+  .card.z2-warmup { border-color: #2dd4bf; }
+  .card.z2-warmup.done { border-color: var(--ok); }
+}

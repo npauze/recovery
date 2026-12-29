@@ -37,8 +37,8 @@
   var W = window.WARM;
   var CP = window.CHECKUP;
   var Z2 = window.ZONE2;
-  var SCHEMA = 16;
-  var APP_VERSION = 20;
+  var SCHEMA = 17;
+  var APP_VERSION = 21;
   function seedDays() {
     return SEED.days.map(function (d) {
       return { id: d.id, name: d.name, focus: d.focus, weekdays: [], items: d.items.map(function (it) { var x = clone(it); x.id = uid(); return x; }) };
@@ -527,6 +527,15 @@
     // that replaces a chronically skipped accessory. Runs once. Logs are untouched.
     if (from < 15) { migrateTendon(s); migrateStandingCalf(s); migrateRestPause(s); }
     if (from < 16) migrateV20(s);
+    // v21 / schema 17: 10-minute Zone 2 warm-ups are stored separately in l.z2Warmup.
+    // Remember which logs predate the upgrade without rewriting those logs or their warmup fields.
+    if (from < 17) {
+      var upgradeDay = todayKey();
+      s.z2LegacyWarmups = Object.keys(s.logs).filter(function (k) {
+        var old = s.logs[k];
+        return k < upgradeDay || (k === upgradeDay && old && old.warmup && old.warmup.cardio);
+      });
+    }
     s.v = SCHEMA;
     return s;
   }
@@ -657,7 +666,20 @@
     if (zOn) {
       h += '<label class="z2-mins">Minutes<input type="number" inputmode="numeric" min="1" max="180" data-field="z2min" value="' + esc(l.z2Min == null || l.z2Min === '' ? Z2.DEFAULT_MIN : l.z2Min) + '"></label>';
     }
-    return h + '</div></div>';
+    h += '</div>' + z2MinutesHtml(iso);
+    return h + '</div>';
+  }
+  function z2MinutesHtml(iso) {
+    return '<div class="z2-week-minutes" data-z2-date="' + esc(iso) + '"><b class="z2-total">' + esc(Z2.minutesLine(z2Week(iso))) + '</b>' +
+      '<span class="muted small">Last 7 days · goal 150–210 min</span></div>';
+  }
+  function refreshZ2Minutes() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-z2-date]'), function (el) {
+      var total = el.querySelector('.z2-total');
+      if (total) total.textContent = Z2.minutesLine(z2Week(el.getAttribute('data-z2-date')));
+    });
+    var w = document.querySelector('.z2-warmup-week');
+    if (w) w.textContent = Z2.minutesLine(z2Week(ui.date));
   }
   function z2FinisherCard(iso, l, d) {
     var exercises = ((d && d.items) || []).map(function (it) { return exInfo(it.ex); });
@@ -971,6 +993,7 @@
   function persistHold() { try { if (holdTimer) localStorage.setItem(HTKEY, JSON.stringify(holdTimer)); else localStorage.removeItem(HTKEY); } catch (e) { /* ignore */ } }
   function holdRef(t) {
     var l = t && state.logs[t.iso];
+    if (t && t.kind === 'z2warmup') return l ? { l: l } : null;
     var en = l && (l.entries || []).filter(function (e) { return e.id === t.entryId; })[0];
     var st = en && en.kind === 'sec' && en.sets[t.si];
     return st ? { l: l, en: en, st: st } : null;
@@ -1009,6 +1032,16 @@
     cancelHold();
     if (!ref) return;
     var el = holdElapsed(t, now);
+    if (t.kind === 'z2warmup') {
+      // Stopping early does not record a full 10 minutes; the separate Done button can.
+      if (natural || el >= t.target) {
+        completeZ2Warmup(ref.l);
+        save();
+        if (el - t.target < 10) restAlert();
+        toast('Zone 2 warm-up done · 10 min');
+      }
+      return;
+    }
     var secs = t.mode === 'down' && (natural || el >= t.target) ? t.target : Math.max(1, Math.floor(el));
     ref.st.r = secs;
     ref.st.done = true;
@@ -1058,6 +1091,74 @@
     return '<div class="hold-timer"><button type="button" class="btn sm pri grow" data-act="hstart"' + attrs + '>▶ Start ' + target + ' s</button>' +
       '<button type="button" class="btn sm" data-act="hup"' + attrs + '>Count up</button></div>';
   }
+  function z2WarmRunning(iso) {
+    return !!(holdTimer && holdTimer.kind === 'z2warmup' && holdTimer.iso === iso);
+  }
+  function completeZ2Warmup(l) {
+    var wu = warmupState(l);
+    wu.cardio = true;
+    if (!l.z2Warmup) l.z2Warmup = { min: 10, at: new Date().toISOString() };
+  }
+  function beginZ2Warmup() {
+    if (z2WarmRunning(ui.date)) return;
+    var l = getLog(ui.date);
+    if (l.z2Warmup) return;
+    if (holdTimer) finishHold(false);
+    unlockAudio();
+    if (timer) clearRest();
+    holdTimer = { kind: 'z2warmup', iso: ui.date, entryId: null, si: null, mode: 'down', target: 600, startedAt: Date.now(), alerted: false };
+    persistHold(); save(); holdWake();
+    if (!holdInterval) holdInterval = setInterval(holdTick, 200);
+    render();
+  }
+  function legacyWarmup(iso) {
+    return Array.isArray(state.z2LegacyWarmups) && state.z2LegacyWarmups.indexOf(iso) >= 0;
+  }
+  function z2WarmupBadge() {
+    return twistHtml([{ cls: 'zone2', label: 'Zone 2', short: 'Zone 2',
+      how: '120–130 bpm: nose breathing, can still talk.' }]);
+  }
+  function z2WarmupLine(iso, l) {
+    if (!l || !workoutIdOf(l) || legacyWarmup(iso)) return '';
+    if (!state.settings.warmOn && !l.z2Warmup) return '';
+    return W.z2Line(l);
+  }
+  function z2WarmupSummaryHtml(iso, l) {
+    var line = z2WarmupLine(iso, l);
+    return line ? '<p class="small z2-warmup-summary">' + esc(line) + '</p>' : '';
+  }
+  function z2WarmupCard(iso, l, d) {
+    if (!state.settings.warmOn || legacyWarmup(iso)) return '';
+    var exs = (l.entries || []).map(function (en) { return exInfo(en.ex, en); });
+    var it = W.items(d, exs, {})[0];
+    var on = !!(l.z2Warmup && +l.z2Warmup.min > 0);
+    var h = '<div class="card z2-warmup' + (on ? ' done' : '') + '" id="z2-warmup">' +
+      z2WarmupBadge() + '<h3>' + esc(it.title) + '</h3><p class="small">' + esc(it.detail) + '</p>';
+    if (on) {
+      h += '<div class="row between z2-warmup-done"><b>' + esc(W.z2Line(l)) + '</b>' +
+        '<button type="button" class="btn sm ghost" data-act="z2wundo">Undo</button></div>';
+    } else {
+      var running = z2WarmRunning(iso);
+      h += '<div class="hold-timer' + (running ? ' running' : '') + '" role="timer" aria-live="off">' +
+        '<strong id="' + (running ? 'hold-clock' : 'z2-warmup-clock') + '">' + (running ? holdClock(holdTimer, Date.now()) : '10:00') + '</strong>';
+      if (running) h += '<span class="muted small grow">Easy Zone 2</span><button type="button" class="btn sm" data-act="z2wstop">Stop</button>';
+      else h += '<button type="button" class="btn pri grow" data-act="z2wstart">▶ Start 10:00</button>';
+      h += '</div><button type="button" class="btn block z2-warmup-button" data-act="z2wdone">✓ Done</button>';
+    }
+    return h + '<div class="small muted z2-warmup-week">' + esc(Z2.minutesLine(z2Week(iso))) + '</div></div>';
+  }
+  function clearWarmupForReset(l, iso, preserveZone2) {
+    if (preserveZone2 && l.z2Warmup) {
+      // Switching workouts does not undo cardio already completed that day.
+      l.warmup = { cardio: true, dynamic: false, plyo: false, rom: false, ramp: false, romLogged: false };
+      return;
+    }
+    if (!preserveZone2 && z2WarmRunning(iso)) cancelHold();
+    delete l.warmup;
+    delete l.z2Warmup;
+    if (legacyWarmup(iso)) state.z2LegacyWarmups = state.z2LegacyWarmups.filter(function (k) { return k !== iso; });
+  }
+
   function holdWeightHtml(en, st, si, ei) {
     var show = en.ex === 'curl-hold-r' || en.ex === 'suitcase-hold-r' || ui.holdWeight && ui.holdWeight[en.id] ||
       en.sets.some(function (x) { return +x.w > 0; });
@@ -1340,6 +1441,7 @@
       exercises: exercises, skipped: skipped, feel: (l.feel || '').trim(), notes: (l.note || '').trim(),
       rom: { done: !!(l.rom), count: l.rom || 0, target: state.settings.romTarget || 3 },
       warmup: warmupLine(l),
+      z2Warmup: z2WarmupLine(iso, l),
       nextLine: nexts.join('; ')
     };
   }
@@ -1441,6 +1543,7 @@
       '<h3>' + (allDone ? 'Workout complete' : 'Send this session') + '</h3>' +
       '<p class="muted small">' + (allDone ? 'Nice work. Add how it felt, then send a recap to your coach.' : 'You can send what\u2019s logged so far, or finish the rest of the sets first.') + '</p>' +
       '<label class="f">How did it feel?<textarea rows="2" placeholder="Energy, left arm, anything your coach should know\u2026" data-field="feel">' + esc((l && l.feel) || '') + '</textarea></label>' +
+      z2WarmupSummaryHtml(iso, l) +
       '<button type="button" class="btn pri block coach" data-act="sendcoach" data-k="' + esc(iso) + '">Send to Coach</button></div>';
   }
 
@@ -1488,14 +1591,17 @@
     var exs = (l.entries || []).map(function (en) { return exInfo(en.ex, en); });
     var tgt = firstLiftTarget(l, iso);
     var items = W.items(d, exs, { targetW: tgt.w, inc: tgt.inc, liftName: tgt.name });
+    var legacy = legacyWarmup(iso);
     var n = items.filter(function (it) { return wu[it.id]; }).length;
     var all = n === items.length && items.length;
+    if (legacy) items = W.items(d, exs, { legacy: true, targetW: tgt.w, inc: tgt.inc, liftName: tgt.name });
+    var shown = legacy ? items : items.filter(function (it) { return it.id !== 'cardio'; });
     var h = '<div class="card warmup-card' + (all ? ' done' : '') + '"><details' + (all ? '' : ' open') + '>' +
       '<summary class="warmup-sum"><div class="grow"><b>Warm-up</b><div class="muted small">' +
-      (all ? 'Done \u2014 you\u2019re ready to work.' : '5\u20138 min, especially when it\u2019s cold. Then the first work set.') +
+      (all ? 'Done \u2014 you\u2019re ready to work.' : legacy ? '5\u20138 min, especially when it\u2019s cold. Then the first work set.' : 'Dynamic work, activation, and ramp-up sets. Then the first work set.') +
       '</div></div><span class="muted small">' + n + ' of ' + items.length + '</span></summary>';
     h += '<div class="warmup-list">';
-    items.forEach(function (it) {
+    shown.forEach(function (it) {
       var on = !!wu[it.id];
       h += '<button type="button" class="warmup-item' + (on ? ' on' : '') + '" data-act="warm" data-k="' + it.id + '">' +
         '<span class="check' + (on ? ' on' : '') + '" aria-hidden="true">' + (on ? '\u2713' : '') + '</span>' +
@@ -1566,9 +1672,12 @@
       else {
         var exDone = l.entries.filter(function (e) { return e.sets.length && doneSets(e).length === e.sets.length; }).length;
         var dayCoach = ((state.dayNotes || {})[d.id] || '').trim();
+        h += z2WarmupCard(iso, l, d);
         h += '<div class="card"><div class="row between"><h3>' + esc(d.name) + '</h3><span class="muted small">' + exDone + '/' + l.entries.length + ' done</span></div><p class="muted small">' + esc(d.focus || '') + '</p>' +
           (dayCoach ? '<div class="callout info">' + esc(dayCoach) + '</div>' : '') +
-          '<details class="workout-overview"><summary>Workout list</summary><ol>' + l.entries.map(function (en, ei) {
+          '<details class="workout-overview"><summary>Workout list</summary><ol>' +
+          (state.settings.warmOn && !legacyWarmup(iso) ? '<li><a href="#z2-warmup">Zone 2 warm-up — 10 min' + (l.z2Warmup ? ' ✓' : '') + '</a>' + z2WarmupBadge() + '</li>' : '') +
+          l.entries.map(function (en, ei) {
             var tw = twistsFor(en.ex, itemOf(l, en), en, l.whoop || 'green');
             return '<li><a href="#" data-act="gotoex" data-e="' + ei + '">' + esc(exInfo(en.ex, en).name) + '</a>' + twistHtml(tw) + '</li>';
           }).join('') + '</ol></details>' +
@@ -1675,7 +1784,7 @@
 
   // history
   function meaningful(l) {
-    return (l.rom > 0) || (l.note && l.note.trim()) || (l.entries || []).some(function (e) { return e.touched || doneSets(e).length; }) ||
+    return !!l.z2Warmup || (l.rom > 0) || (l.note && l.note.trim()) || (l.entries || []).some(function (e) { return e.touched || doneSets(e).length; }) ||
       Object.keys(l.habits || {}).some(function (k) { return l.habits[k]; });
   }
   function metricOf(en, m) {
@@ -1721,7 +1830,7 @@
     var exSeen = {};
     keys.forEach(function (k) { state.logs[k].entries.forEach(function (e) { if (doneSets(e).length) exSeen[e.ex] = exSeen[e.ex] || e; }); });
     var exIds = Object.keys(exSeen);
-    var h = '<h2>This week</h2>' + weekCard(todayKey()) + '<button type="button" class="btn pri block" data-act="sendweek" data-k="' + esc(todayKey()) + '" style="margin:8px 0 14px">Weekly summary</button><h2>Progress</h2><div class="card">';
+    var h = '<h2>This week</h2>' + weekCard(todayKey()) + '<div class="card"><div class="small">' + esc(Z2.counterLine(z2Week(todayKey()))) + '</div>' + z2MinutesHtml(todayKey()) + '</div><button type="button" class="btn pri block" data-act="sendweek" data-k="' + esc(todayKey()) + '" style="margin:8px 0 14px">Weekly summary</button><h2>Progress</h2><div class="card">';
     if (!exIds.length) h += '<p class="muted">Log a workout and your progress charts show up here.</p>';
     else {
       if (!ui.histEx || exIds.indexOf(ui.histEx) < 0) ui.histEx = exIds[0];
@@ -1755,7 +1864,7 @@
           return '<li><b>' + esc(exInfo(e.ex, e).name + (histTw ? ' — ' + histTw : '')) + '</b>' + (e.pain ? ' <span class="badge bad">Pain</span>' : '') + '<div class="muted small">' + esc(setsText(doneSets(e), e.kind)) + '</div>' +
             (prs.length ? '<div class="small">' + prs.map(function (x) { return '<span class="pr">🏆 ' + esc(x) + '</span>'; }).join(' ') + '</div>' : '') +
             (e.notes ? '<div class="small">' + esc(e.notes) + '</div>' : '') + '</li>';
-        }).join('') + '</ul>' + (l.note ? '<p class="small"><b>Note:</b> ' + esc(l.note) + '</p>' : '') +
+        }).join('') + '</ul>' + z2WarmupSummaryHtml(k, l) + (l.note ? '<p class="small"><b>Note:</b> ' + esc(l.note) + '</p>' : '') +
         '<button class="btn sm" style="margin-top:8px" data-act="openday" data-k="' + k + '">Open this day</button></details>';
     });
     return h;
@@ -1803,7 +1912,7 @@
       '<p class="small muted">Change the rest for any exercise with its Adjust button. Defaults: 2:30 big lower-body lifts and chest press, 1:30 rows and other right-arm compounds, 1:15 isolation, 45–60 s core, none for cardio.</p></div>';
     h += '<h2>Warm-up</h2><div class="card">' +
       '<label class="q" style="border:0"><input type="checkbox" data-field="warmon"' + (s.warmOn ? ' checked' : '') + '><span>Show a checkable warm-up at the top of each session</span></label>' +
-      '<p class="small muted">5 min easy cardio (incline walk on leg days, bike on upper days), 1–2 min of dynamic work, ropeless plyos on leg days, a left-arm ROM primer, and 2–3 ramp-up sets on the first lift.</p></div>';
+      '<p class="small muted">Zone 2 warm-up — 10 min (hands-free bike, incline walk, or stairs at 120–130 bpm), 1–2 min of dynamic work, ropeless plyos on leg days, a left-arm ROM primer, and 2–3 ramp-up sets on the first lift.</p></div>';
     h += '<h2>Reminders</h2><div class="card">' +
       '<label class="q" style="border:0"><input type="checkbox" data-field="nudgeon"' + (s.nudgeOn !== false ? ' checked' : '') + '><span>Show a daily reminder on Today (meal timing, alcohol, sleep, zone 2)</span></label>' +
       '<p class="small muted">One short line a day, aimed at bringing resting heart rate back down. Dismiss it for the day from Today, or turn this off.</p></div>';
@@ -1844,6 +1953,7 @@
         '<div class="muted small">' + esc(setsText(doneSets(e), e.kind)) + '</div>' +
         (e.notes ? '<div class="small">' + esc(e.notes) + '</div>' : '') + '</li>';
     }).join('') + '</ul>';
+    h += z2WarmupSummaryHtml(k, l);
     if (l.feel) h += '<p class="small"><b>How it felt:</b> ' + esc(l.feel) + '</p>';
     if (l.note) h += '<p class="small"><b>Note:</b> ' + esc(l.note) + '</p>';
     h += '<button type="button" class="btn pri block coach" style="margin-top:12px" data-act="sendcoach" data-k="' + esc(k) + '">Send to Coach</button>';
@@ -2211,6 +2321,20 @@
         } else vibrate();
         l.warmup = wu; save(); render(); return;
       }
+      case 'z2wstart': beginZ2Warmup(); return;
+      case 'z2wstop':
+        if (z2WarmRunning(ui.date)) { holdTick(); if (z2WarmRunning(ui.date)) cancelHold(); }
+        render(); return;
+      case 'z2wdone':
+        l = getLog(ui.date);
+        if (z2WarmRunning(ui.date)) cancelHold();
+        completeZ2Warmup(l);
+        vibrate(); save(); render(); toast('Zone 2 warm-up done · 10 min'); return;
+      case 'z2wundo':
+        l = getLog(ui.date);
+        delete l.z2Warmup;
+        warmupState(l).cardio = false;
+        save(); render(); toast('Zone 2 warm-up removed'); return;
       case 'habit': l = getLog(ui.date); l.habits = l.habits || {}; l.habits[D.k] = !l.habits[D.k]; save(); render(); return;
       case 'inc': case 'dec': {
         if (suppressClick) { suppressClick = false; return; }
@@ -2313,7 +2437,7 @@
       case 'rebuild': {
         l = state.logs[ui.date];
         if (l.entries.some(function (x) { return doneSets(x).length; }) && !confirm('Reset this session? Logged sets for this day will be cleared.')) return;
-        l.builtFor = null; l.entries = []; delete l.warmup; ensureSession(ui.date); render(); return;
+        l.builtFor = null; l.entries = []; clearWarmupForReset(l, ui.date, false); ensureSession(ui.date); save(); render(); return;
       }
       case 'pick': doPick(D.x); return;
       case 'showall': ui.sheet.all = true; renderSheet(); return;
@@ -2337,7 +2461,7 @@
         var cur = l.dayId || l.builtFor;
         if (hasWork && cur && cur !== D.d && !confirm('Switch workout? Sets you logged for this day will be replaced.')) return;
         ui.picking = false;
-        l.dayId = D.d; l.builtFor = null; l.entries = []; l.sig = ''; delete l.warmup;
+        l.dayId = D.d; l.builtFor = null; l.entries = []; l.sig = ''; clearWarmupForReset(l, ui.date, true);
         save();
         if (D.d !== 'rest') ensureSession(ui.date);
         render(); return;
@@ -2419,7 +2543,7 @@
     else if (f === 'prepq') { var pq = prepOf().questions[+D.i]; if (pq) { pq.text = t.value; saveSoon(); } }
     else if (f === 'prepshort') { var pe = prepOf(); pe.ext.straight = false; pe.ext.short = t.value; saveSoon(); }
     else if (f === 'prepval') { var pv = prepOf()[D.k]; if (pv) { pv.value = t.value; saveSoon(); } }
-    else if (f === 'z2min') { var zl = getLog(todayKey()); zl.z2Min = t.value; saveSoon(); }
+    else if (f === 'z2min') { var zl = getLog(todayKey()); zl.z2Min = t.value; refreshZ2Minutes(); saveSoon(); }
     else if (f === 'libq') { ui.libQ = t.value; $('#liblist').innerHTML = libList(); }
     else if (f === 'sheetq') { ui.sheet.q = t.value; updatePickList(); }
     else if (f === 'cxname') updateCxWarn();
@@ -2454,7 +2578,7 @@
       l = getLog(ui.date);
       var hasWork = l.entries.some(function (x) { return doneSets(x).length; });
       if (hasWork && !confirm('Switch session? Sets you logged for this day will be replaced.')) { render(); return; }
-      l.dayId = t.value; l.builtFor = null; l.entries = []; delete l.warmup; save(); render();
+      l.dayId = t.value; l.builtFor = null; l.entries = []; clearWarmupForReset(l, ui.date, true); save(); render();
     } else if (f === 'dname' || f === 'dfocus' || f === 'daycoach' || f === 'coachnote') { save(); }
     else if (f === 'q') { state.dec8.checked[+D.i] = t.checked; save(); }
     else if (f === 'histex') { ui.histEx = t.value; render(); }
@@ -2484,7 +2608,7 @@
     } else if (f === 'z2min') {
       var zlog = getLog(todayKey()), zm = Math.round(num(t.value, Z2.DEFAULT_MIN));
       zlog.z2Min = t.value.trim() === '' ? '' : clamp(zm, 1, 180);
-      save();
+      refreshZ2Minutes(); save();
     } else if (f === 'prepsym' || f === 'prepq') { save(); }
     else if (f === 'import') { importFile(t.files && t.files[0]); t.value = ''; }
   });

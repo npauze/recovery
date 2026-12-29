@@ -52,17 +52,35 @@
     return true;
   }
 
+  function warmupMinutes(l) {
+    var m = l && l.z2Warmup ? parseFloat(l.z2Warmup.min) : 0;
+    return isFinite(m) && m > 0 ? m : 0;
+  }
+
   function weekStats(logs, iso, target) {
     target = target == null ? DEFAULT_TARGET : target;
-    var start = addDays(iso, -6), sessions = 0, minutes = 0, withMin = 0;
+    var start = addDays(iso, -6), sessions = 0, minutes = 0, withMin = 0, warmups = 0, warmMins = 0;
     Object.keys(logs || {}).forEach(function (k) {
       var l = logs[k];
-      if (k < start || k > iso || !isLogged(l)) return;
+      if (k < start || k > iso) return;
+      var logged = isLogged(l), wm = warmupMinutes(l);
+      if (!logged && !wm) return;
+      // The existing tracker counts at most one Zone 2 session per day.
       sessions++;
-      var m = parseFloat(l.z2Min);
-      if (isFinite(m) && m > 0) { minutes += m; withMin++; }
+      var hadMin = false;
+      if (logged) {
+        var m = parseFloat(l.z2Min);
+        if (isFinite(m) && m > 0) { minutes += m; hadMin = true; }
+      }
+      if (wm) { minutes += wm; warmups++; warmMins += wm; hadMin = true; }
+      if (hadMin) withMin++;
     });
-    return { start: start, end: iso, sessions: sessions, minutes: minutes, withMin: withMin, target: target };
+    return { start: start, end: iso, sessions: sessions, minutes: minutes, withMin: withMin, warmups: warmups, warmupMinutes: warmMins, target: target };
+  }
+
+  function minutesLine(w) {
+    w = w || {};
+    return 'Zone 2 this week: ' + (w.minutes || 0) + ' min';
   }
 
   function weekLine(w) {
@@ -80,6 +98,7 @@
   }
 
   var api = {
+    warmupMinutes: warmupMinutes, minutesLine: minutesLine,
     DEFAULT_MIN: DEFAULT_MIN, DEFAULT_TARGET: DEFAULT_TARGET, FINISHER: FINISHER, NUDGES: NUDGES,
     addDays: addDays, isLogged: isLogged, isLegDay: isLegDay,
     nudgeIndex: nudgeIndex, nudgeOf: nudgeOf, showNudge: showNudge,

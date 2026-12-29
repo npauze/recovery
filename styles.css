@@ -377,6 +377,7 @@ details.checkup-card[open] .checkup-sum .chev::before { content: '\25be'; }
 .hold-extra > .mini-btn { align-self: flex-start; }
 .hold-timer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hold-timer.running { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
+.hold-timer .hold-side { width: 100%; font-size: 18px; }
 #hold-clock { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
 .hold-weight { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 .hold-weight input { width: 82px; min-height: 38px; height: 38px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); text-align: center; font-size: 16px; font-weight: 700; padding: 4px; }

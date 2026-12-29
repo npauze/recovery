@@ -37,7 +37,7 @@
     var reps = sg.reps || [];
     var same = reps.length && reps.every(function (r) { return r === reps[0]; });
     var t = same ? reps.length + ' ' + MUL + ' ' + reps[0] + ' s' : reps.map(function (r) { return r + ' s'; }).join(', ');
-    return (+sg.w > 0 ? sg.w + ' lb ' + MUL + ' ' : '') + t;
+    return (+sg.w > 0 ? sg.w + ' lb ' + MUL + ' ' : '') + t + (sg.perSide && t ? ' each side' : '');
   }
 
   // Skipped-last-time nudge. Timed items (cardio, kind 'min') get a minutes ask, never "sets".

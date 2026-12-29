@@ -37,8 +37,8 @@
   var W = window.WARM;
   var CP = window.CHECKUP;
   var Z2 = window.ZONE2;
-  var SCHEMA = 17;
-  var APP_VERSION = 21;
+  var SCHEMA = 18;
+  var APP_VERSION = 22;
   function seedDays() {
     return SEED.days.map(function (d) {
       return { id: d.id, name: d.name, focus: d.focus, weekdays: [], items: d.items.map(function (it) { var x = clone(it); x.id = uid(); return x; }) };
@@ -56,6 +56,10 @@
       coachNotes: {},
       dayNotes: {},
       logs: {},
+      v22Baselines: {
+        'cable-row-r': v22Baseline([[88,10,8],[88,12,8],[88,12,9]], 'row'),
+        'machine-crunch': v22Baseline([[305,15,8],[305,15,9],[305,15,9]], 'crunch')
+      },
       dec8: { checked: {}, answers: '' },
       checkupPrep: CP.seed(),
       nudgeDismissed: null
@@ -428,6 +432,180 @@
     }
   }
 
+
+  // v22 / schema 18: Hams + Pull swaps. Saved logs are never rewritten.
+  function v22Baseline(rows, name) {
+    return { date: '2026-12-29', sets: rows.map(function (r) { return { w: r[0], r: r[1], rpe: r[2], done: true }; }),
+      pain: false, kind: 'lb', vol: rows.reduce(function (a, r) { return a + r[0] * r[1]; }, 0), id: 'v22-baseline-' + name, seeded: true };
+  }
+  function isPerSideHold(x) {
+    if (!x) return false;
+    return /\b(?:single|one)[\s-]*(?:leg(?:ged)?|arm(?:ed)?|side(?:d)?|limb)\b|\b(?:per|each)[\s-]+(?:side|leg|arm)\b|\bunilateral\b|\/\s*side\b/i.test(String(x.name || ''));
+  }
+  function migrateV22(s) {
+    var d = s.days.filter(function (x) { return x.id === 'hams-pull'; })[0] ||
+      s.days.filter(function (x) { return x.name === 'Hams + Pull'; })[0];
+    var baseDate = '2026-12-29';
+    var dec = s.logs[baseDate] || { entries: [] };
+    function defs(id) { return s.library.filter(function (x) { return x.id === id; })[0]; }
+    function completed(en) { return (en.sets || []).some(function (st) { return st.done; }); }
+    function rowName(n) {
+      n = String(n || '').toLowerCase();
+      return /\bcable\b/.test(n) && /\brows?\b/.test(n) && !/\bleft\b|\b(?:two|both)[\s-]*(?:arm|hand)s?\b/.test(n);
+    }
+    function crunchName(n) {
+      n = String(n || '').toLowerCase();
+      return /\bmachine\s+(?:ab\s+)?crunch\b|\bcrunch\s+machine\b/.test(n);
+    }
+    function pullName(x) { return x && (x.id === 'pulldown-r' || /\b(?:lat\s*)?pull[\s-]?downs?\b/i.test(String(x.name || ''))); }
+    function heelName(x) { return x && (x.id === 'heel-taps' || /^heel[\s-]*taps?$/i.test(String(x.name || '').trim())); }
+
+    function resolve(builtin, match) {
+      var candidates = s.library.filter(function (x) { return x.kind === 'lb' && (x.id === builtin || match(x.name)); });
+      // Include entries whose library definition was removed, without changing those entries.
+      Object.keys(s.logs).sort().forEach(function (k) {
+        (s.logs[k].entries || []).forEach(function (en) {
+          if (en.kind === 'lb' && match(en.name) && !defs(en.ex) && !candidates.some(function (x) { return x.id === en.ex; })) {
+            var seed = SEED.library.filter(function (x) { return x.id === builtin; })[0];
+            var restored = Object.assign(clone(seed), { id: en.ex, name: en.name, custom: true, leftHold: false });
+            candidates.push(restored);
+          }
+        });
+      });
+      function score(x) {
+        var v = x.id === builtin ? 1 : 0;
+        var de = (dec.entries || []).filter(function (en) { return en.ex === x.id; });
+        if (de.length) v += 100;
+        if (de.some(completed)) v += 100;
+        if (d && d.items.some(function (it) { return it.ex === x.id; })) v += 10;
+        Object.keys(s.logs).some(function (k) {
+          if ((s.logs[k].entries || []).some(function (en) { return en.ex === x.id && completed(en); })) { v += 20; return true; }
+          return false;
+        });
+        return v;
+      }
+      candidates.sort(function (a, b) { return score(b) - score(a); });
+      var chosen = candidates[0];
+      if (!chosen) {
+        chosen = Object.assign(clone(SEED.library.filter(function (x) { return x.id === builtin; })[0]), { leftHold: false });
+      }
+      if (!defs(chosen.id)) s.library.push(chosen);
+      return chosen;
+    }
+    var row = resolve('cable-row-r', rowName), crunch = resolve('machine-crunch', crunchName);
+    s.v22Baselines = s.v22Baselines || {};
+    s.v22Baselines[row.id] = v22Baseline([[88,10,8],[88,12,8],[88,12,9]], 'row');
+    s.v22Baselines[crunch.id] = v22Baseline([[305,15,8],[305,15,9],[305,15,9]], 'crunch');
+    if (!d) return;
+
+    function swap(x, isOld, defaults, fallback) {
+      var old = d.items.filter(function (it) { return it.ex !== x.id && (isOld(defs(it.ex)) || isOld({ id: it.ex, name: '' })); })[0];
+      if (!old) {
+        // A one-session swap on Dec 29 identifies the original slot.
+        (dec.entries || []).forEach(function (en) {
+          if (old || en.ex !== x.id || !en.itemId || (dec.builtFor || dec.dayId) !== d.id) return;
+          old = d.items.filter(function (it) { return it.id === en.itemId && it.ex !== x.id; })[0] || null;
+        });
+      }
+      if (!old && fallback) old = d.items.filter(function (it) { return it.ex === fallback; })[0] || null;
+      var existing = d.items.filter(function (it) { return it.ex === x.id; })[0];
+      var target;
+      var goal = clone(defaults.goal);
+      if (old) {
+        s.v22PreviousItems = s.v22PreviousItems || {};
+        if (!s.v22PreviousItems[old.id]) s.v22PreviousItems[old.id] = clone(old);
+        var at = d.items.indexOf(old);
+        if (existing) {
+          d.items.splice(at, 1);
+          target = existing;
+          if (existing.id !== old.id) {
+            // Keep the replacement where the old exercise was.
+            target = Object.assign({}, existing);
+          }
+        } else {
+          d.items.splice(at, 1, { id: old.id, ex: x.id, alts: [] });
+          target = d.items[at];
+        }
+        target.alts = [old.ex].concat((defaults.alts || []).filter(function (a) { return a !== old.ex; }))
+          .filter(function (a, i, arr) { return a !== x.id && arr.indexOf(a) === i; });
+      } else if (existing) {
+        target = existing;
+      } else {
+        target = { id: uid(), ex: x.id, alts: (defaults.alts || []).slice() };
+        var ci = d.items.findIndex(function (it) { var e = defs(it.ex); return e && e.kind === 'min'; });
+        d.items.splice(ci < 0 ? d.items.length : ci, 0, target);
+      }
+      var retainedNote = !old || old === existing ? target.note : '';
+      target.ex = x.id;
+      target.sets = 3;
+      target.reps = defaults.reps;
+      target.load = defaults.load;
+      target.note = retainedNote || x.notes || defaults.note;
+      ['tempo','tempoBase','tempoW','ecc','rp','rpeCap','holdDefaultW','holdDefaultAfter'].forEach(function (k) { delete target[k]; });
+      target.coachGoal = goal;
+      return target;
+    }
+    swap(row, pullName, { reps: 12, load: 88, alts: ['pulldown-r','machine-row-r'], note: '',
+      goal: { after: baseDate, v22: true, w: 88, r: 11, reps: [11,12,12] } }, 'cs-row-r');
+
+    // Remove any additional pulldown slots on this day only; keep one cable row.
+    var rowSlot = d.items.filter(function (it) { return it.ex === row.id; })[0];
+    d.items = d.items.filter(function (it) {
+      if (it.ex === row.id || !pullName(defs(it.ex) || { id: it.ex, name: '' })) return true;
+      s.v22PreviousItems = s.v22PreviousItems || {};
+      s.v22PreviousItems[it.id] = clone(it);
+      // Preserve historical lookup for the removed slot by mapping its entries to the retained slot.
+      s.v22PreviousItems[it.id].v22DetachedDay = d.id;
+      return false;
+    });
+
+    var crunchSlot = swap(crunch, heelName, { reps: 12, load: 325, alts: ['heel-taps','dead-bug','decline-situp','bench-leg-raise'], note: '',
+      goal: { after: baseDate, v22: true, w: 325, r: 10, reps: [10,10,10], repLo: 10, repHi: 12 } }, null);
+    d.items = d.items.filter(function (it) {
+      if (it.ex === crunch.id || !heelName(defs(it.ex) || { id: it.ex, name: '' })) return true;
+      s.v22PreviousItems = s.v22PreviousItems || {};
+      s.v22PreviousItems[it.id] = clone(it);
+      s.v22PreviousItems[it.id].v22DetachedDay = d.id;
+      return false;
+    });
+    // The replacement is the core finisher: after other non-cardio exercises.
+    var lastCore = -1;
+    d.items.forEach(function (it, i) {
+      var e = defs(it.ex);
+      if (it !== crunchSlot && (!e || e.kind !== 'min')) lastCore = i;
+    });
+    var crunchAt = d.items.indexOf(crunchSlot);
+    if (crunchAt >= 0 && crunchAt < lastCore) {
+      d.items.splice(crunchAt, 1);
+      var insert = d.items.length;
+      for (var q = 0; q < d.items.length; q++) {
+        var qe = defs(d.items[q].ex);
+        if (qe && qe.kind === 'min') { insert = q; break; }
+      }
+      d.items.splice(insert, 0, crunchSlot);
+    }
+
+    d.items.forEach(function (it) {
+      if (it.ex === 'sl-calf-hold') it.coachGoal = { after: baseDate, v22: true, w: 0, r: 35, reps: [35,35,35,35] };
+      if (it.ex === 'curl-r') {
+        it.coachGoal = { after: baseDate, v22: true, w: 40, r: 9, reps: [9,9,9], rpeCap: 9 };
+      }
+    });
+
+    // Keep already-started warm-ups and past sessions intact even if no lifting set was touched.
+    s.v22KeptSessions = {};
+    var activeTimer = null;
+    try { activeTimer = JSON.parse(localStorage.getItem(KEY + '-hold-timer') || 'null'); } catch (e) { /* ignore */ }
+    var today = todayKey();
+    Object.keys(s.logs).forEach(function (k) {
+      var l = s.logs[k];
+      if (!l || l.builtFor !== d.id || !(l.entries || []).length) return;
+      var warmed = !!l.z2Warmup || !!(l.warmup && Object.keys(l.warmup).some(function (w) { return l.warmup[w] === true; })) ||
+        !!(activeTimer && activeTimer.iso === k);
+      if (k < today || warmed) s.v22KeptSessions[k] = d.id;
+    });
+  }
+
   // Upgrades any older saved shape in place. Never drops logged data.
   function migrate(s) {
     var from = s.v || 1;
@@ -536,6 +714,7 @@
         return k < upgradeDay || (k === upgradeDay && old && old.warmup && old.warmup.cardio);
       });
     }
+    if (from < 18) migrateV22(s);
     s.v = SCHEMA;
     return s;
   }
@@ -719,7 +898,13 @@
     return h + '</details>';
   }
   function phaseIndex(pod) { for (var i = 0; i < R.phases.length; i++) if (pod < R.phases[i][3]) return i; return R.phases.length - 1; }
-  function itemOf(l, en) { var d = l && day(l.builtFor); return d && en.itemId ? d.items.filter(function (i) { return i.id === en.itemId; })[0] || null : null; }
+  function itemOf(l, en) {
+    var d = l && day(l.builtFor);
+    var it = d && en.itemId ? d.items.filter(function (i) { return i.id === en.itemId; })[0] || null : null;
+    var prev = d && en.itemId && state.v22PreviousItems && state.v22PreviousItems[en.itemId];
+    if (prev && en.ex === prev.ex && (!it || it.ex !== en.ex) && (it || prev.v22DetachedDay === d.id)) return prev;
+    return it;
+  }
   function programItem(exId) {
     for (var i = 0; i < state.days.length; i++) for (var j = 0; j < state.days[i].items.length; j++) if (state.days[i].items[j].ex === exId) return state.days[i].items[j];
     return null;
@@ -768,6 +953,16 @@
         (IDX[en.ex] = IDX[en.ex] || []).push({ date: k, sets: ds, pain: !!en.pain, kind: en.kind, vol: P.vol(ds, en.kind), id: en.id });
       });
     });
+    // Use the shared Dec 29 baseline only until this device has that exercise's actual Dec 29 or later log.
+    var baselines = state.v22Baselines || {};
+    Object.keys(baselines).forEach(function (id) {
+      var b = baselines[id], list = IDX[id] || [];
+      if (list.some(function (h) { return h.date >= b.date && h.sets.length; })) return;
+      list = list.slice();
+      list.push(b);
+      list.sort(function (a, c) { return a.date < c.date ? -1 : a.date > c.date ? 1 : 0; });
+      IDX[id] = list;
+    });
     return IDX;
   }
   function histBefore(exId, iso, kind) { return (idx()[exId] || []).filter(function (h) { return h.date < iso && (!kind || h.kind === kind); }).slice().reverse(); }
@@ -815,13 +1010,18 @@
     if (useItem && useItem.coachGoal && useItem.ex === exId && iso > useItem.coachGoal.after) {
       var goal = useItem.coachGoal;
       var newer = histBefore(exId, iso, ex.kind).some(function (h) { return h.date > goal.after && h.sets.length; });
-      if (!newer && sg.action !== 'pain' && sg.action !== 'blocked' && whoop !== 'red') {
+      if (!newer && sg.action !== 'pain' && sg.action !== 'blocked' && whoop !== 'red' && !(goal.v22 && whoop === 'yellow')) {
         var gn = Math.max(1, nSets || useItem.sets || 3);
         sg.w = leftHold(ex) ? Math.min(goal.w, state.settings.cap) : goal.w;
-        sg.reps = []; for (var gi = 0; gi < gn; gi++) sg.reps.push(goal.r);
+        sg.reps = []; for (var gi = 0; gi < gn; gi++) sg.reps.push(goal.reps && goal.reps.length ? goal.reps[Math.min(gi, goal.reps.length - 1)] : goal.r);
         sg.sets = gn; sg.action = 'goal'; sg.label = 'Coach target'; sg.tone = 'info';
-        sg.why = 'Aim for ' + goal.w + ' lb × ' + goal.r + ' on each set. Stop at RPE 9.';
+        if (ex.kind === 'sec') sg.why = 'Aim for ' + goal.r + ' s' + (isPerSideHold(ex) ? ' on each side' : '') + ' for every set. Stop at RPE 9.';
+        else if (goal.repHi) sg.why = 'Aim for ' + goal.w + ' lb × ' + goal.repLo + '–' + goal.repHi + ' on each set. Stop at RPE 9.';
+        else if (goal.reps) sg.why = 'Aim for ' + goal.w + ' lb × ' + sg.reps.join('/') + '. Stop at RPE 9.';
+        else sg.why = 'Aim for ' + goal.w + ' lb × ' + goal.r + ' on each set. Stop at RPE 9.';
         delete sg.repLo; delete sg.repHi;
+        if (goal.repHi) { sg.repLo = goal.repLo; sg.repHi = goal.repHi; }
+        if (goal.rpeCap) sg.rpeCap = goal.rpeCap;
       }
     }
     if (exId === 'sl-leg-ext' && ((useItem && useItem.rpeCap) || (item && item.rpeCap))) sg.rpeCap = 9;
@@ -842,6 +1042,7 @@
       }
       delete sg.repLo; delete sg.repHi;
     }
+    if (ex.kind === 'sec' && isPerSideHold(ex)) sg.perSide = true;
     return sg;
   }
   function entryItem(l, en) {
@@ -913,7 +1114,8 @@
     if (!d) return l.entries.length ? l : null;
     var items = orderItems(d.items, dayId, iso);
     var sig = sigOf(d, l.whoop) + '|ord:' + items.map(function (it) { return it.id; }).join(',');
-    var anyTouched = l.entries.some(function (e) { return e.touched; });
+    var anyTouched = l.entries.some(function (e) { return e.touched; }) ||
+      !!(state.v22KeptSessions && state.v22KeptSessions[iso] === dayId);
     if (l.builtFor !== dayId || (!anyTouched && l.sig !== sig)) {
       l.entries = items.map(function (it) { return makeEntry(it, l.whoop, iso); });
       l.builtFor = dayId; l.sig = sig; save();
@@ -968,7 +1170,9 @@
     if (!isHold && ((same && it.ecc) || exId === 'standing-calf' || /3[- ]second eccentric/i.test(note)))
       out.push({ cls: 'ecc', label: '3-second lowering', short: '3-second lowering',
         how: 'Lower slowly for 3 seconds on every rep, then lift at a normal pace.' });
-    if (isHold) out.push({ cls: 'hold', label: 'Isometric hold · timer', short: 'isometric hold',
+    if (isHold && isPerSideHold(ex)) out.push({ cls: 'hold', label: 'Isometric hold · both sides', short: 'isometric hold',
+      how: 'Left side first, then 5 s to switch, then the right side. The timer logs seconds per side after both sides.' });
+    else if (isHold) out.push({ cls: 'hold', label: 'Isometric hold · timer', short: 'isometric hold',
       how: 'Tap Start and hold steady until the timer ends, or tap Stop to log the seconds you held.' });
     if (same && it.rp && it.rp === exId) {
       if (!whoop || whoop === 'green') out.push({ cls: 'rp rp-badge', label: whoop ? 'Rest-pause (Green)' : 'Rest-pause (Green only)', short: 'rest-pause (Green)',
@@ -1004,6 +1208,7 @@
   function holdElapsed(t, now) { return Math.max(0, (now - t.startedAt) / 1000); }
   function holdClock(t, now) {
     var el = holdElapsed(t, now);
+    if (t.phase === 'switch') return RT.clock(Math.max(0, 5 - el) * 1000);
     return RT.clock(t.mode === 'up' ? Math.floor(el) * 1000 : Math.max(0, t.target - el) * 1000);
   }
   function holdWake() {
@@ -1043,6 +1248,16 @@
       return;
     }
     var secs = t.mode === 'down' && (natural || el >= t.target) ? t.target : Math.max(1, Math.floor(el));
+    if (t.phase === 'left' || t.phase === 'switch') {
+      // A per-side set is not logged until the second side has started.
+      toast('Set not logged. Start again when you are ready for both sides.');
+      return;
+    }
+    if (t.phase === 'right') {
+      var right = Math.max(1, Math.floor(el));
+      if (t.mode === 'down') secs = natural || el >= t.target ? t.target : Math.min(t.target, right);
+      else secs = Math.min(t.leftSecs || t.target, right);
+    }
     ref.st.r = secs;
     ref.st.done = true;
     ref.en.touched = true;
@@ -1056,10 +1271,39 @@
     if (!holdTimer) return;
     if (!holdRef(holdTimer)) { cancelHold(); return; }
     var now = Date.now(), el = holdElapsed(holdTimer, now);
-    if (holdTimer.mode === 'down' && el >= holdTimer.target) {
+    if (holdTimer.phase) {
+      var changedPhase = false;
+      while (holdTimer && holdTimer.phase) {
+        var pt = holdTimer;
+        el = holdElapsed(pt, now);
+        var duration = pt.phase === 'switch' ? 5 : pt.target;
+        if (el < duration) break;
+        if (pt.phase === 'left') {
+          pt.leftSecs = pt.target;
+          pt.startedAt += pt.target * 1000;
+          pt.phase = 'switch';
+          if (now - pt.startedAt < 10000) restAlert();
+        } else if (pt.phase === 'switch') {
+          pt.startedAt += 5000;
+          pt.phase = 'right';
+          pt.alerted = false;
+          if (now - pt.startedAt < 10000) vibrate();
+        } else if (pt.mode === 'down') {
+          finishHold(true); render(); return;
+        } else {
+          if (!pt.alerted) {
+            pt.alerted = true; persistHold();
+            if (el - pt.target < 10) restAlert();
+          }
+          break;
+        }
+        changedPhase = true;
+      }
+      if (changedPhase) { persistHold(); render(); }
+    } else if (holdTimer.mode === 'down' && el >= holdTimer.target) {
       finishHold(true); render(); return;
     }
-    if (holdTimer.mode === 'up' && el >= holdTimer.target && !holdTimer.alerted) {
+    if (!holdTimer.phase && holdTimer.mode === 'up' && el >= holdTimer.target && !holdTimer.alerted) {
       holdTimer.alerted = true; persistHold();
       if (el - holdTimer.target < 10) restAlert();
     }
@@ -1074,6 +1318,7 @@
     var target = Math.round(+st.r || 0);
     if (!(target > 0)) target = 30;
     holdTimer = { iso: ui.date, entryId: en.id, si: si, mode: mode, target: target, startedAt: Date.now(), alerted: false };
+    if (isPerSideHold(exInfo(en.ex, en))) holdTimer.phase = 'left';
     en.touched = true;
     persistHold(); save(); holdWake();
     if (!holdInterval) holdInterval = setInterval(holdTick, 200);
@@ -1081,6 +1326,17 @@
   }
   function holdTimerHtml(en, st, si, ei) {
     var attrs = ' data-e="' + ei + '" data-s="' + si + '"';
+    if (holdRunning(en, si) && holdTimer.phase) {
+      var ph = holdTimer.phase;
+      var sideLabel = ph === 'left' ? 'Left side' : ph === 'switch' ? 'Switch to Right' : 'Right side';
+      var sideHow = ph === 'left' ? 'Side 1 of 2' : ph === 'switch' ? 'Get ready for the right side' : 'Side 2 of 2';
+      if (holdTimer.mode === 'up' && ph !== 'switch') sideHow += ' · counting up';
+      return '<div class="hold-timer running per-side" data-phase="' + ph + '" role="timer" aria-live="off">' +
+        '<strong class="hold-side">' + sideLabel + '</strong>' +
+        '<strong id="hold-clock">' + holdClock(holdTimer, Date.now()) + '</strong>' +
+        '<span class="muted small grow">' + sideHow + '</span>' +
+        '<button type="button" class="btn sm pri" data-act="hstop"' + attrs + '>' + (ph === 'right' ? 'Stop' : 'Cancel') + '</button></div>';
+    }
     if (holdRunning(en, si)) {
       return '<div class="hold-timer running" role="timer" aria-live="off"><strong id="hold-clock">' + holdClock(holdTimer, Date.now()) + '</strong>' +
         '<span class="muted small grow">' + (holdTimer.mode === 'up' ? 'Counting up · target ' + holdTimer.target + ' s' : 'Hold steady') + '</span>' +
@@ -1088,7 +1344,8 @@
     }
     if (st.done) return '';
     var target = Math.round(+st.r || 0) || 30;
-    return '<div class="hold-timer"><button type="button" class="btn sm pri grow" data-act="hstart"' + attrs + '>▶ Start ' + target + ' s</button>' +
+    return '<div class="hold-timer"><button type="button" class="btn sm pri grow" data-act="hstart"' + attrs + '>▶ Start ' + target + ' s' +
+      (isPerSideHold(exInfo(en.ex, en)) ? ' each side' : '') + '</button>' +
       '<button type="button" class="btn sm" data-act="hup"' + attrs + '>Count up</button></div>';
   }
   function z2WarmRunning(iso) {
@@ -1412,6 +1669,12 @@
     (l.entries || []).forEach(function (en) {
       var ds = doneSets(en), ex = exInfo(en.ex, en);
       var it = itemOf(l, en) || entryItem(l, en);
+      if (d && iso >= '2026-12-29' && (!it || it.ex !== en.ex || !it.id)) {
+        var linked = d.items.filter(function (candidate) {
+          return candidate.ex === en.ex && candidate.coachGoal && candidate.coachGoal.v22;
+        })[0];
+        if (linked) it = linked;
+      }
       var n = ex.kind === 'min' ? 1 : Math.max((it && it.sets) || 0, en.sets.length, 1);
       if (!ds.length && !en.pain) {
         var skipTw = twistText(twistsFor(en.ex, itemOf(l, en), en, l.whoop || 'green'));
@@ -1778,7 +2041,7 @@
     if (ex.kind === 'min') return it.load + ' min';
     var c = cfgOf(it.ex, it), rr = c.rmin + '–' + c.rmax;
     if (ex.kind === 'none') return it.sets + '×' + rr;
-    if (ex.kind === 'sec') return it.sets + '×' + rr + ' s' + (it.load ? ' @ ' + it.load + ' lb' : '');
+    if (ex.kind === 'sec') return it.sets + '×' + rr + ' s' + (isPerSideHold(ex) ? ' each side' : '') + (it.load ? ' @ ' + it.load + ' lb' : '');
     return it.sets + '×' + rr + (it.load ? ' @ ' + it.load + ' lb' : '');
   }
 
@@ -2437,6 +2700,7 @@
       case 'rebuild': {
         l = state.logs[ui.date];
         if (l.entries.some(function (x) { return doneSets(x).length; }) && !confirm('Reset this session? Logged sets for this day will be cleared.')) return;
+        if (state.v22KeptSessions) delete state.v22KeptSessions[ui.date];
         l.builtFor = null; l.entries = []; clearWarmupForReset(l, ui.date, false); ensureSession(ui.date); save(); render(); return;
       }
       case 'pick': doPick(D.x); return;
@@ -2461,6 +2725,7 @@
         var cur = l.dayId || l.builtFor;
         if (hasWork && cur && cur !== D.d && !confirm('Switch workout? Sets you logged for this day will be replaced.')) return;
         ui.picking = false;
+        if (state.v22KeptSessions) delete state.v22KeptSessions[ui.date];
         l.dayId = D.d; l.builtFor = null; l.entries = []; l.sig = ''; clearWarmupForReset(l, ui.date, true);
         save();
         if (D.d !== 'rest') ensureSession(ui.date);

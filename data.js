@@ -130,10 +130,10 @@ window.SEED = (function () {
         it('sl-calf-hold', 4, 30, 0, 'Tendon hold: 4 holds of 30–45 s, hard but not max (about RPE 7–8). Use the timer or enter seconds. Build toward 45 s, then a 5th hold.', []),
         it('back-ext', 3, 10, 0, "Arms across the chest. Don't push off with the left getting in or out.", ['reverse-hyper', 'sl-rdl-r']),
         it('sl-curl', 3, 10, 0, '10/leg.', ['lying-curl', 'seated-curl', 'nordic-curl']),
-        it('cs-row-r', 3, 10, 0, '', ['cable-row-r', 'machine-row-r']),
-        it('rear-delt-r', 3, 12, 0, '', ['cable-row-r']),
+        it('cable-row-r', 3, 12, 88, 'Seated; left arm in your lap. Do not hold the stack or bench with the left.', ['pulldown-r', 'cs-row-r', 'machine-row-r']),
+        it('rear-delt-r', 3, 12, 0, '', ['cable-row-r', 'machine-row-r']),
         it('curl-r', 3, 10, 0, '', ['cable-curl-r', 'preacher-r']),
-        it('heel-taps', 3, 10, 0, 'On your back, small range, no reaching with the left.', ['dead-bug', 'decline-situp', 'bench-leg-raise'])
+        it('machine-crunch', 3, 12, 325, 'Use pads, not handles or a rope, if both arms would have to pull.', ['heel-taps', 'dead-bug', 'decline-situp', 'bench-leg-raise'])
       ]
     },
     {
@@ -169,6 +169,19 @@ window.SEED = (function () {
       ]
     }
   ];
+
+  // v22: one-time targets after the Dec 29, 2026 Hams + Pull session.
+  days.forEach(function (dd) {
+    if (dd.id !== 'hams-pull') return;
+    dd.items.forEach(function (x) {
+      var g = null;
+      if (x.ex === 'cable-row-r') g = { w: 88, reps: [11, 12, 12] };
+      if (x.ex === 'machine-crunch') g = { w: 325, reps: [10, 10, 10], repLo: 10, repHi: 12 };
+      if (x.ex === 'sl-calf-hold') g = { w: 0, reps: [35, 35, 35, 35] };
+      if (x.ex === 'curl-r') g = { w: 40, reps: [9, 9, 9], rpeCap: 9 };
+      if (g) { g.after = '2026-12-29'; g.v22 = true; g.r = g.reps[0]; x.coachGoal = g; }
+    });
+  });
 
   // v15: rest-pause isolation finisher (Whoop Green days only). Marks one locked-in machine isolation per day.
   var RP_SEED = { 'quads-push': 'leg-ext', 'hams-pull': 'seated-curl', 'glutes-push': 'hip-abd', 'quads-hams-pull': 'lying-curl' };
